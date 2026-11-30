@@ -32,7 +32,7 @@ export const ROLES = {
     page('/dashboard/billing', '.manager-billing .subscription-main', ['rpc:subscription_billing']),
   ] },
   agent: { title: 'Admin', login: '/login', home: '/admin', label: 'Admin', foreign: '/dashboard', mfa: true, administrators: false, pages: [
-    page('/admin', '.admin-metrics-grid', ['rpc:count_users_by_role']),
+    page('/admin', '.admin-metrics-grid', ['rpc:count_users_by_role', 'table:user_settings']),
     page('/admin/users', '.admin-cards-grid'),
     page('/admin/users/barbers', '.admin-roster-page .admin-table-container', ['table:barbers']),
     page('/admin/analytics', '.analytics-charts-grid', ['table:bookings'], { atLeast: ['.analytics-metrics-grid > *', 4] }),
@@ -40,7 +40,7 @@ export const ROLES = {
     page('/admin/subscriptions', '.billing-foundation .subscription-main', ['rpc:subscription_billing']),
   ] },
   admin: { title: 'Super Admin', login: '/login', home: '/admin', label: 'Super Admin', foreign: '/dashboard', mfa: true, administrators: true, pages: [
-    page('/admin', '.admin-metrics-grid', ['rpc:count_users_by_role']),
+    page('/admin', '.admin-metrics-grid', ['rpc:count_users_by_role', 'table:user_settings']),
     page('/admin/users/administrators', '.administrator-invite-form', ['rpc:manage_administrators']),
   ] },
 };
@@ -77,6 +77,7 @@ export function normalizeConfig(raw) {
     if (!account?.email || !account?.password) throw new Error(`Incomplete account for role: ${role}`);
     // Dedicated identities only; a shared or owner login never matches.
     if (!new RegExp(`^release-check-${role}-\\d+@example\\.test$`).test(account.email)) throw new Error(`Not a dedicated automation account: ${role}`);
+    if (!/^[0-9a-f-]{36}$/.test(account.userId || '')) throw new Error(`Missing reserved userId for role: ${role}`);
   }
   return { accessUsername: raw.accessUsername || 'tester', accessPassword: raw.accessPassword, accounts };
 }
@@ -104,19 +105,19 @@ export function dataKey(address, body = '') {
   return `${pathname.slice(10)}:${action}`;
 }
 
-// Before two-step completes the database must refuse a platform role's data
-// requests. Judged from the request's own token, never from timing.
-export function deniedBeforeTwoStep(mfa, status, authorization) {
-  if (!mfa || status !== 403) return false;
-  try { return JSON.parse(Buffer.from(authorization.replace(/^Bearer /i, '').split('.')[1], 'base64url')).aal === 'aal1'; } catch { return false; }
+// The only excused refusal: a platform role's settings read before two-step,
+// answered with the documented denial. Returns a problem, or '' when correct.
+export function beforeTwoStepProblem({ method, pathname, status, body }) {
+  if (status >= 200 && status < 300) return `protected data answered before two-step: ${pathname}`;
+  const named = method === 'GET' && pathname === '/rest/v1/user_settings' && status === 403 && body?.code === '42501' && body?.message === 'ADMIN_MFA_REQUIRED';
+  return named ? '' : `unexpected answer before two-step: HTTP ${status} ${pathname}`;
 }
 
 // The Super Admin boundary, judged from server answers for one live session.
-export function administratorsVerdict(allowed, { control, list, code }) {
+export function administratorsVerdict(allowed, { control, list, body }) {
   if (control !== 200) return 'control request failed, so the boundary is unproven';
-  if (allowed) return list === 200 ? '' : `expected access, got ${list}`;
-  const denied = [400, 401, 403].includes(list) && /SUPER_ADMIN_REQUIRED|FORBIDDEN|42501/.test(code || '');
-  return denied ? '' : `expected an explicit denial, got ${list}`;
+  if (allowed) return list === 200 && Array.isArray(body?.users) ? '' : `expected access, got ${list}`;
+  return list === 403 && body?.code === '42501' && body?.message === 'SUPER_ADMIN_REQUIRED' ? '' : `expected SUPER_ADMIN_REQUIRED, got ${list}`;
 }
 
 export function redact(text, secrets) {
