@@ -57,13 +57,6 @@ import GlobalSettings from './pages/admin/GlobalSettings';
 import AuditCompliance from './pages/admin/AuditCompliance';
 import ActivityLogs from './pages/admin/ActivityLogs';
 import SecurityEvents from './pages/admin/SecurityEvents';
-// Agent Pages
-import AgentLayout from './components/Layout/AgentLayout';
-import AgentDashboard from './pages/agent/AgentDashboard';
-import AgentBookings from './pages/agent/AgentBookings';
-import AgentNewBooking from './pages/agent/AgentNewBooking';
-import AgentEditBooking from './pages/agent/AgentEditBooking';
-import AgentCustomers from './pages/agent/AgentCustomers';
 import AccountSessionNotice from './components/UI/AccountSessionNotice';
 import EnvironmentBanner from './components/EnvironmentBanner';
 import { customerFeaturesEnabled, isTest, subscriptionFeaturesEnabled, settlementFeaturesEnabled } from './lib/runtimeConfig';
@@ -120,8 +113,7 @@ function ProtectedRoute({ children, allowedRole, requireAdminMfa = true }) {
       super_admin: '/admin',
       admin: '/admin',
       manager: '/dashboard',
-      barber: '/barber',
-      agent: '/admin'
+      barber: '/barber'
     };
     return <Navigate to={defaultRoutes[userRole] || '/login'} replace />;
   }
@@ -140,8 +132,7 @@ function AppRoutes() {
       super_admin: '/admin',
       admin: '/admin',
       manager: '/dashboard',
-      barber: '/barber',
-      agent: '/admin'
+      barber: '/barber'
     };
     return routes[userRole] || '/dashboard';
   };
@@ -317,25 +308,6 @@ function AppRoutes() {
         <Route path="activity" element={<AccountTools view="activity" />} />
       </Route>
 
-      {/* Agent Routes */}
-      <Route
-        path="/agent"
-        element={
-          <ProtectedRoute allowedRole="agent">
-            <AgentLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<AgentDashboard />} />
-        <Route path="bookings" element={<AgentBookings />} />
-        <Route path="bookings/new" element={<AgentNewBooking />} />
-        <Route path="bookings/:id/edit" element={<AgentEditBooking />} />
-        <Route path="customers" element={<AgentCustomers />} />
-        <Route path="notifications" element={<Notifications />} />
-        <Route path="settings" element={<Settings />} />
-        <Route path="sessions" element={<AccountTools view="sessions" />} />
-        <Route path="activity" element={<AccountTools view="activity" />} />
-      </Route>
 
       <Route path="*" element={<Navigate to={getDefaultRoute()} replace />} />
     </Routes>

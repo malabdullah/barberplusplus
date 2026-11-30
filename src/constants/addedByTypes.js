@@ -5,8 +5,8 @@
 export const ADDED_BY_TYPES = {
   MANAGER: 'manager',
   BARBER: 'barber',
-  // Historical database value used for staff-agent bookings.
-  AGENT: 'whatsapp_agent',
+  // Legacy stored value that database routines record for ordinary Admin accounts.
+  STORED_ADMIN: 'whatsapp_agent',
   ADMIN: 'admin',
   SYSTEM: 'system',
   CUSTOMER: 'customer',
@@ -25,7 +25,7 @@ export const ADDED_BY_CONFIG = {
     icon: 'Scissors',
   },
   whatsapp_agent: {
-    labelKey: 'bookings.addedBy.agent',
+    labelKey: 'bookings.addedBy.admin',
     icon: 'UserCog',
   },
   admin: {

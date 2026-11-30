@@ -1,4 +1,4 @@
-> Historical document: WhatsApp integration descriptions below are obsolete. The customer mobile app is future work; see `docs/ai-integration.md` for the current direction.
+> Historical document. The customer mobile app is future work; see `docs/ai-integration.md` for the current direction.
 
 Project Name
 
@@ -29,7 +29,7 @@ This design will later be used to implement the system.
 
 2. Product Goal
 
-Enable barbershop managers to easily manage branches, services, barbers, and bookings from a single web dashboard, in preparation for WhatsApp-based booking automation.
+Enable barbershop managers to easily manage branches, services, barbers, and bookings from a single web dashboard.
 
 Design for:
 
@@ -240,7 +240,6 @@ Minimal typing
 
 Design must allow future:
 
-WhatsApp booking automation
 
 Customer entity
 

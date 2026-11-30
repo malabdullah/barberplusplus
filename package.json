@@ -13,6 +13,8 @@
     "test:cloud-gateway": "node --test ops/cloud-test/worker.test.mjs",
     "test:cloud-backend": "node ops/cloud-test/probe.mjs",
     "test:e2e:cloud": "playwright test --config playwright.cloud-test.config.js",
+    "test:release:cloud": "node ops/cloud-test/release-check/run.mjs",
+    "test:release:boundary": "node ops/cloud-test/release-check/boundary.browser-check.mjs",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "lint:functions": "deno lint supabase/functions",

@@ -69,6 +69,16 @@ The maintained cloud setup is in `docs/cloud-test.md` on
 `codex/cloudflare-supabase-test`; reconcile its deployment support before
 deploying from another branch.
 
+### Hosted Test release check permission
+
+Owner instruction updated 2026-11-30: agents may run `npm run test:release:cloud`
+without asking each time. It may read `.cloud-test/release-check.json` in the main
+checkout and use it only for hosted Test at the address above, with the automation
+accounts stored there. Do not print, copy, commit or share its contents, use it on
+any other site, or change those accounts. This does not permit production access,
+other credentials, deployment, merging or release. Report failed, blocked and
+unrun checks as such. See `ops/cloud-test/release-check/README.md`.
+
 ## Native iOS compatibility scope
 
 Owner instruction updated 2026-11-02: future device compatibility checks default
@@ -79,7 +89,7 @@ simulators for session-resetting tests and preserve owner accounts/preferences.
 
 ## Project Structure & Module Organization
 
-Barber++ is a React 18/Vite application backed by Supabase. Application code lives in `src/`: route-level screens are in `pages/` (including role-specific `admin/`, `agent/`, and `barber/` folders), reusable UI is in `components/`, and Supabase queries belong in `services/`. Shared state, hooks, helpers, constants, translations, and global styles live in their matching directories. Keep database migrations in `supabase/migrations/` and Deno Edge Functions in `supabase/functions/`. Static assets and hosting headers belong in `public/`.
+Barber++ is a React 18/Vite application backed by Supabase. Application code lives in `src/`: route-level screens are in `pages/` (including role-specific `admin/` and `barber/` folders), reusable UI is in `components/`, and Supabase queries belong in `services/`. Shared state, hooks, helpers, constants, translations, and global styles live in their matching directories. Keep database migrations in `supabase/migrations/` and Deno Edge Functions in `supabase/functions/`. Static assets and hosting headers belong in `public/`.
 
 ## Build, Test, and Development Commands
 
@@ -91,6 +101,7 @@ retired commands. Maintained main commands include:
   Functions, application, operational, migration/domain checks and the build.
 - `npm run build:cloud-test` prepares hosted Test frontend assets.
 - `npm run test:e2e:cloud` runs hosted Test browser checks with the correct private configuration.
+- `npm run test:release:cloud` runs the read-only hosted Test release check (see below).
 - `npm run check:schema` checks database schema drift; inspect its target first.
 - `npm run test:production-image` checks the frontend container; exact backend
   image compatibility requires separate evidence against the runtime lock.

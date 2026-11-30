@@ -14,7 +14,6 @@ import {
   notificationsService,
   notificationPreferencesService,
 } from '../services';
-import { agentService } from '../services/agent.service';
 import { supabase } from '../lib/supabase';
 import { checkBookingConflicts, checkExtensionConflicts } from '../utils/bookingConflicts';
 import { validateUserRole } from '../utils/security';
@@ -380,12 +379,11 @@ export function AppProvider({ children }) {
     const loadData = async () => {
       setLoading(true);
       try {
-        // Agents use agentService.getAllBranches() which fetches all active branches
         // Other roles use branchesService which has RLS policies
         const ownProfile = userRole === 'barber' ? await barbersService.getByUserId(user.id) : null;
         const branchesData = ownProfile
           ? [await branchesService.getById(ownProfile.branchId)].filter(Boolean)
-          : userRole === 'agent' ? await agentService.getAllBranches() : await branchesService.getAll();
+          : await branchesService.getAll();
 
         const managedIds = ['manager', 'barber'].includes(userRole) ? branchesData.map(branch => branch.id) : null;
         setBranches(branchesData);
@@ -1237,8 +1235,6 @@ export function AppProvider({ children }) {
   // Admin check
   const isAdmin = useMemo(() => isPlatformAdmin(userRole), [userRole]);
 
-  // Agent check
-  const isAgent = useMemo(() => userRole === 'agent', [userRole]);
 
   // Barber-specific data - use fetched profile (not raw auth user)
   const managerChair = userRole === 'manager'
@@ -1320,7 +1316,6 @@ export function AppProvider({ children }) {
     user,
     userRole,
     isAdmin,
-    isAgent,
     manager,
     branches,
     barbers,
@@ -1390,7 +1385,7 @@ export function AppProvider({ children }) {
     logout,
   }), [
     // State dependencies
-    user, userRole, isAdmin, isAgent, manager,
+    user, userRole, isAdmin, manager,
     branches, barbers, services, bookings,
     saveWorkProfile, selectedBranchId, selectedBranch, branchBarbers, branchServices, branchBookings,
     metrics, isAuthenticated, adminVerified, staffMfaRequired, loading, theme, language,

@@ -148,81 +148,6 @@
     "retry": "Try again",
     "superAdmin": "Super Admin"
   },
-  "agent": {
-    "nav": {
-      "dashboard": "Dashboard",
-      "bookings": "Bookings",
-      "customers": "Customers",
-      "settings": "Settings"
-    },
-    "dashboard": {
-      "title": "Agent Dashboard",
-      "subtitle": "Customer support overview",
-      "bookingsCreatedToday": "Bookings Created Today",
-      "customersHelped": "Customers Helped"
-    },
-    "bookings": {
-      "title": "Manage Bookings",
-      "subtitle": "Create and edit bookings for customers",
-      "selectBranch": "Select a Branch",
-      "selectBranchDesc": "Choose a branch to view and manage its bookings"
-    },
-    "customers": {
-      "title": "Customers",
-      "subtitle": "Manage customer profiles and booking history",
-      "searchPlaceholder": "Search by phone or name...",
-      "searchHint": "Enter at least 2 characters to search",
-      "totalCount": "{{count}} customers",
-      "selectCustomer": "Select a Customer",
-      "selectCustomerDesc": "Search and select a customer to view their details",
-      "noCustomersFound": "No customers found",
-      "bookingHistory": "Booking History",
-      "noBookings": "No bookings found for this customer",
-      "createBooking": "Create Booking",
-      "addCustomer": "Add Customer",
-      "editCustomer": "Edit Customer",
-      "deleteCustomer": "Delete Customer",
-      "deleteConfirmTitle": "Delete Customer?",
-      "deleteConfirmMessage": "Are you sure you want to delete {{name}}? This will deactivate the customer record.",
-      "customerCreated": "Customer created successfully",
-      "customerUpdated": "Customer updated successfully",
-      "customerDeleted": "Customer deleted successfully",
-      "form": {
-        "customerInfo": "Customer Information",
-        "name": "Customer Name",
-        "nameAr": "Name (Arabic)",
-        "nameArPlaceholder": "e.g., محمد",
-        "phone": "Phone Number",
-        "email": "Email Address",
-        "notes": "Notes",
-        "tags": "Tags",
-        "tagsHint": "Separate tags with commas",
-        "preferences": "Preferences",
-        "preferredBranch": "Preferred Branch",
-        "preferredBarber": "Preferred Barber",
-        "status": "Status",
-        "blocked": "Blocked",
-        "additionalInfo": "Additional Information",
-        "namePlaceholder": "e.g., John Smith",
-        "emailPlaceholder": "customer@example.com",
-        "notesPlaceholder": "Add any notes about this customer...",
-        "tagsPlaceholder": "VIP, Regular, New"
-      },
-      "validation": {
-        "nameRequired": "Customer name is required",
-        "phoneRequired": "Phone number is required",
-        "phoneInvalid": "Invalid phone number format",
-        "phoneExists": "A customer with this phone number already exists"
-      },
-      "stats": {
-        "totalBookings": "Total Bookings",
-        "lastVisit": "Last Visit",
-        "memberSince": "Member Since"
-      },
-      "cancelBookingTitle": "Cancel Booking?",
-      "cancelBookingMessage": "Are you sure you want to cancel the booking on {{date}} at {{time}}?"
-    }
-  },
   "nav": {
     "dashboard": "Dashboard",
     "branches": "Branches",
@@ -676,7 +601,6 @@
       "at": "at",
       "manager": "Manager",
       "barber": "Barber",
-      "agent": "Agent",
       "admin": "Admin",
       "system": "System",
       "customer": "Customer"
@@ -2794,8 +2718,8 @@
       "admin": "Admin",
       "manager": "Shop manager",
       "barber": "Barber",
-      "agent": "Booking agent",
-      "whatsapp_agent": "Booking agent",
+      "agent": "Admin",
+      "whatsapp_agent": "Admin",
       "customer": "Customer",
       "unknown": "Actor unavailable"
     },

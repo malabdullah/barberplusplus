@@ -50,3 +50,6 @@ b380a488d49a8bd43b0e57353d483bc00a081e2f:scripts/staging-live-backup-format.mjs:
 # Verified English-prose false positive in original handoff commit; wording corrected.
 # Exact immutable fingerprint only; no credential or future-commit exemption.
 ce5dcb9a7aba7188d14ef25c08254933956e0923:docs/handoff.md:generic-api-key:107
+# Public RFC 6238 sample key in a unit test, not a credential.
+# Exact historical finding only; the current test derives it from plain digits.
+cbb07a29f6d4861df3104316e9ffb6b7b35c427a:scripts/cloud-release-check.node-test.mjs:generic-api-key:9
