@@ -2,130 +2,130 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
+Barber++ is a bilingual (English/Arabic) barbershop platform: customer booking and
+accounts, shop/barber/admin dashboards, and the backend shared with the native apps.
 
-Barber++ is a barbershop manager dashboard built with React 18 and Vite. It provides role-based interfaces for managers (multi-branch operations) and barbers (personal schedule/bookings). The backend uses Supabase for authentication and PostgreSQL database.
+## Read first
 
-## Supabase Environments
+- `docs/handoff.md`: intake order, authority and safety. Onboarding authorizes no
+  deployment, localhost/Docker, provider access or full regression.
+- `docs/architecture.md`: module ownership, invariants and feature-contract index.
+- `PRD.md`: what is production, Test-only, planned or retired. Code on `main` is not
+  proof that a feature is live.
+- `docs/environments.md`, `docs/cloud-test.md`: before touching any environment.
 
-Local Test and production use separate Supabase stacks. Never hardcode a
-project reference or remote origin; use `supabase/config.toml` locally and the
-environment-owned runtime/secret values documented in `docs/environments.md`.
+Working rules:
+
+@AGENTS.md
 
 ## Commands
 
+Safe offline checks:
+
 ```bash
-npm run dev      # Start development server (Vite)
-npm run local:setup # Initialize local Supabase with synthetic fixtures
-npm run local:start     # Start the complete local stack
-npm run local:stop      # Stop local Test while preserving data
-npm run local:reset     # Explicitly discard/reseed local Test only
-npm run build    # Production build
-npm run preview  # Preview production build
-npm run check    # Run repository validation
+npm ci                     # Node >=24.20 <25
+npm run check              # Lint, Functions, unit, operational, migration/domain checks, build
+npm run lint
+npm run lint:functions && npm run check:functions
+npm run check:domains      # Needs ripgrep
+python3 scripts/verify-handoff-docs.py
+
+# Single tests
+npx vitest run src/utils/customerBooking.test.js              # add -t "name" for one case
+npx deno test --frozen --allow-env supabase/functions/customer-booking/handler_test.ts
+node --test scripts/normalize-schema.node-test.mjs
 ```
+
+These reach a running environment. Inspect the target before running them:
+
+| Command | Target |
+|---|---|
+| `test:e2e:cloud`, `test:cloud-backend`, `test:cloud-customer`, `test:cloud-checkout` | Hosted Test, with private `.cloud-test/` credentials |
+| `local:*`, `test:e2e`, `test:e2e:qa`, `test:local-*`, `check:schema`, `supabase test db` | Local runtime; only on explicit owner request |
+
+`local:reset` destroys local Test data. `build:cloud-test` only prepares assets.
 
 ## Architecture
 
-### Tech Stack
-- **Frontend**: React 18, React Router 7, Vite 7
-- **Backend**: Supabase (Auth + PostgreSQL + Edge Functions)
-- **Styling**: CSS with custom properties (design system in `src/styles/index.css`)
-- **i18n**: i18next with English and Arabic locales (`src/i18n/locales/`)
-- **Icons**: lucide-react
-- **Dates**: date-fns
-- **Charts**: recharts
+### One session, two modes
 
-### Directory Structure
-```
-src/
-├── components/
-│   ├── Forms/      # BarberForm, BranchForm, BookingForm
-│   ├── Layout/     # Layout, Sidebar, TopBar (manager & barber variants)
-│   └── UI/         # Modal, ConfirmDialog, NotificationToast
-├── pages/          # Route pages (manager at root, barber at /barber)
-├── services/       # API layer (auth, branches, barbers, services, bookings)
-├── context/        # AppContext (global state via React Context)
-├── lib/            # Supabase client setup
-├── i18n/           # i18next config and locale JSON files
-├── hooks/          # Custom hooks (useGeoLocation, useLogger)
-├── utils/          # Helpers (validation, caseConverter, bookingConflicts)
-├── constants/      # countries, locations, time slots, booking statuses
-└── styles/         # Global CSS with design tokens
-```
+Staff and customers share one Supabase Auth session: `customerSupabase` is the same
+client as `supabase`, or null when customer features are off. Switching mode never
+changes the trusted role. Managers and barbers can also act as customers
+(`customerCapable` in `src/lib/accountSession.js`). Provider order in `src/App.jsx`:
+`AppProvider` (staff) → `CustomerAuthProvider` → `CustomerFavouritesProvider`.
 
-### State Management
-All state flows through `AppContext.jsx`:
-- User auth state and role (manager/barber)
-- Domain data: branches, barbers, services, bookings
-- Branch-scoped filtering via `selectedBranchId`
-- Theme management (dark/light/system)
+- `AppContext`/`useApp()`: staff identity, MFA assurance, branches/barbers/services/
+  bookings scoped by `selectedBranchId`, notifications and Realtime.
+- `CustomerAuthContext`: customer profile. It clears booking drafts when the signed-in
+  identity changes, so do not bypass it.
 
-Access via `useApp()` hook in components.
+### Roles: stored names differ from app names
 
-### Routing Structure
-- **Public**: `/login`, `/signup`, `/forgot-password`
-- **Manager** (role="manager"): `/`, `/branches`, `/services`, `/barbers`, `/bookings`, `/settings`
-- **Barber** (role="barber"): `/barber`, `/barber/bookings`, `/barber/availability`, `/barber/profile`
+`src/lib/platformRoles.js` maps the `app_metadata` role to the role the UI uses:
 
-Protected routes use `ProtectedRoute` component with `allowedRole` prop.
+| Stored | UI role | Home |
+|---|---|---|
+| `admin` | `super_admin` | `/admin` |
+| `agent` | `admin` | `/admin` |
+| `manager` | `manager` | `/dashboard` |
+| `barber` | `barber` | `/barber` |
 
-### Service Layer Pattern
-Services in `src/services/` follow this pattern:
-```javascript
-export const entityService = {
-  getAll: async () => { /* Supabase query */ },
-  getById: async (id) => { /* ... */ },
-  create: async (data) => { /* ... */ },
-  update: async (id, data) => { /* ... */ },
-  delete: async (id) => { /* ... */ }
-}
-```
+Database and Function code sees stored names, so "admin" means different roles on each
+side. The UI never yields role `agent`, so the remaining `/agent/*` routes
+(`allowedRole="agent"`) are unreachable. `super_admin` passes `admin` routes.
+Platform roles need an `aal2` session, as does any staff account with a verified
+factor; `ProtectedRoute` sends others to `/mfa-setup` and staff data is not loaded.
+Route checks are UI only: RLS, private schemas, grants and server routines authorize.
 
-### Database Field Conversion
-Services use `toFrontend()`/`toDatabase()` converters for snake_case (DB) ↔ camelCase (frontend):
-```javascript
-// DB returns: { branch_id, customer_name }
-// Frontend uses: { branchId, customerName }
-const toFrontend = (record) => ({ branchId: record.branch_id, ... });
-const toDatabase = (data) => ({ branch_id: data.branchId, ... });
-```
+### Data paths
 
-### Design System
-CSS custom properties defined in `src/styles/index.css`:
-- Colors: `--bg-primary`, `--accent-primary` (#D4A853 amber), `--status-*`
-- Typography: `--font-display` (Cormorant Garamond), `--font-body` (Outfit)
-- Spacing: `--space-xs` through `--space-3xl`
-- Theme switching via `data-theme` attribute on document root
+- **Customers** call Edge Functions (`customer-auth`, `customer-booking`, ...) through
+  `src/services/customer*.service.js`. Functions recheck identity and use service-role
+  RPCs. A timed-out write may have committed: show "uncertain", do not blindly retry.
+- **Staff** use Supabase queries and RPCs. Bookings are saved by `staff_save_booking`
+  and completed by `staff_booking_completion`; capacity and state changes are enforced
+  in the database. Do not add client-only rules or direct booking inserts (the legacy
+  insert in `agent.service.js` is not a pattern to copy).
+- **Function calls** must use `src/lib/functionFetch.js`, which reroutes them to the
+  gated `/test-api/` gateway in hosted Test.
+- Services convert snake_case to camelCase (`toFrontend`/`toDatabase`). Keep queries
+  out of components.
 
-## Key Patterns
+Functions with business logic separate `handler.ts` (dependencies injected, tested by
+`*_test.ts`) from `index.ts` (Deno wiring).
 
-- All manager operations are scoped to `selectedBranchId`
-- Barbers only see data for their assigned branch
-- Forms use controlled components with local state
-- Modals/dialogs use the shared `Modal` and `ConfirmDialog` components
-- Environment variables prefixed with `VITE_` for Supabase config
-- Use `useTranslation()` hook from react-i18next for all UI text
-- RTL support: Arabic locale automatically sets `dir="rtl"` on document
+### Runtime configuration
 
-### Security Utilities
-Security functions in `src/utils/security.js`:
-- `escapeLikeWildcards()` - Prevent SQL LIKE injection
-- `sanitizeForCSV()` - Prevent CSV injection in exports
-- `sanitizeUUID()` - Validate UUID format
-- `createRateLimiter()` - Rate limiting with exponential backoff
-- `validateUserRole()` - Secure role validation (never default to privileged roles)
-- `logErrorDev()` - Console logging only in development
+`src/lib/runtimeConfig.js` prefers an injected `window.__BARBER_CONFIG__` over `VITE_*`.
+Environments are `development`, `test`, `cloud-test` and `production`. Validation throws
+on load: development/test need loopback backends, and `cloud-test` must match its
+selected project. Customer, subscription and settlement gates live in this file.
 
-### Admin Role
-There's a third role `admin` for platform-wide administration:
-- **Admin routes**: `/admin/*` (platform analytics, user management, global settings)
-- Admin pages in `src/pages/admin/`
-- Uses separate `AdminLayout` component
+### Database
 
-### Logging System
-Centralized logging via `src/services/logging.service.js`:
-- Batched writes to `logs` table for performance
-- Context-aware (auto-includes userId, branchId, role)
-- Use `loggingService.logAction()` for CRUD operations
-- Access via `useLogger()` hook or import directly
+`supabase/migrations/` is timestamped, ordered and immutable once applied. A schema
+change normally also needs `supabase/schema.expected.sql` (compared by `check:schema`)
+and pgTAP permission/denial tests in `supabase/tests/`. Hosted-Test-only migrations are
+in `ops/cloud-test/migrations/`. WhatsApp is retired: its tables and the
+`whatsapp_agent` value remain for compatibility only.
+
+### Delivery
+
+Hosted Test is a Cloudflare Worker (`ops/cloud-test/`) plus managed Supabase. Any push
+to `main` triggers the production release workflow (`release.yml`, `ops/release/`).
+`dev` pushes run CI. PR bodies must complete the `Documentation review` fields in
+`.github/pull_request_template.md`; CI validates them against the diff.
+
+## Easy to miss
+
+- **Wording:** non-admin UI says shop/صالون. The `shopTerminology` i18n postprocessor
+  (`src/utils/customerTerminology.js`) rewrites "branch" unless the role is `admin` or
+  `super_admin`. Keep `branch` identifiers in code and the database.
+- **Text:** add every key to both `en.json` and `ar.json`; check RTL and both themes.
+- **Money and time:** financial values are integer fils; booking/report dates use
+  Asia/Kuwait. Follow the existing helpers and feature contract.
+- **Styling:** tokens in `src/styles/index.css`; shared components in `src/components/UI`.
+- **Helpers:** `src/utils/security.js` for escaping, CSV/UUID safety, rate limiting and
+  redaction; `loggingService` / `useLogger()` for batched activity logs.
+- **Domains:** never hardcode production origins in app files; `check:domains` fails.
