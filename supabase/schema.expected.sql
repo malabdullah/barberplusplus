@@ -3688,8 +3688,8 @@ CREATE POLICY "Admins update settings" ON "public"."admin_settings" FOR UPDATE U
 CREATE POLICY "Admins update templates" ON "public"."notification_templates" FOR UPDATE USING ("public"."is_admin"());
 CREATE POLICY "Admins view all areas" ON "public"."areas" FOR SELECT USING ("public"."is_admin"());
 CREATE POLICY "Admins view all audit logs" ON "public"."audit_logs" FOR SELECT TO "authenticated" USING (( SELECT "public"."is_admin"() AS "is_admin"));
-CREATE POLICY "Admins view all barbers" ON "public"."barbers" FOR SELECT USING ("public"."is_admin"());
-CREATE POLICY "Admins view all bookings" ON "public"."bookings" FOR SELECT USING ("public"."is_admin"());
+CREATE POLICY "Admins view all barbers" ON "public"."barbers" FOR SELECT USING (( SELECT "public"."is_admin"() AS "is_admin"));
+CREATE POLICY "Admins view all bookings" ON "public"."bookings" FOR SELECT USING (( SELECT "public"."is_admin"() AS "is_admin"));
 CREATE POLICY "Admins view all branches" ON "public"."branches" FOR SELECT USING ("public"."is_admin"());
 CREATE POLICY "Admins view all governorates" ON "public"."governorates" FOR SELECT USING ("public"."is_admin"());
 CREATE POLICY "Admins view all logs" ON "public"."logs" FOR SELECT TO "authenticated" USING (( SELECT "public"."is_admin"() AS "is_admin"));
@@ -3710,8 +3710,8 @@ CREATE POLICY "Agents and admins can view conversations" ON "public"."whatsapp_c
 CREATE POLICY "Agents and admins can view messages" ON "public"."whatsapp_messages" FOR SELECT TO "authenticated" USING (("public"."is_agent"() OR "public"."is_admin"()));
 CREATE POLICY "Agents can insert bookings" ON "public"."bookings" FOR INSERT WITH CHECK ("public"."is_agent"());
 CREATE POLICY "Agents can update bookings" ON "public"."bookings" FOR UPDATE USING ("public"."is_agent"());
-CREATE POLICY "Agents can view all barbers" ON "public"."barbers" FOR SELECT USING ("public"."is_agent"());
-CREATE POLICY "Agents can view all bookings" ON "public"."bookings" FOR SELECT USING ("public"."is_agent"());
+CREATE POLICY "Agents can view all barbers" ON "public"."barbers" FOR SELECT USING (( SELECT "public"."is_agent"() AS "is_agent"));
+CREATE POLICY "Agents can view all bookings" ON "public"."bookings" FOR SELECT USING (( SELECT "public"."is_agent"() AS "is_agent"));
 CREATE POLICY "Agents can view all branches" ON "public"."branches" FOR SELECT USING ("public"."is_agent"());
 CREATE POLICY "Agents can view all services" ON "public"."services" FOR SELECT USING ("public"."is_agent"());
 CREATE POLICY "Barbers can insert bookings in their branch" ON "public"."bookings" FOR INSERT TO "authenticated" WITH CHECK ((("branch_id" = "public"."get_barber_branch_id"()) AND ("barber_id" IN ( SELECT "barbers"."id"

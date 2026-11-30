@@ -404,7 +404,7 @@ export function AppProvider({ children }) {
     };
 
     // Wait for both authentication AND role to be determined before loading data
-    if (hasStaffAccess && userRole) {
+    if (hasStaffAccess && userRole && !isPlatformAdmin(userRole)) {
       loadData();
     }
   }, [hasStaffAccess, userRole]);
@@ -527,7 +527,7 @@ export function AppProvider({ children }) {
         if (!active || seen.has(notification.id)) return;
         seen.add(notification.id);
         if (!notification.isRead) setToastNotification(notification);
-        if (notification.entityType === 'booking') {
+        if (!isPlatformAdmin(userRole) && notification.entityType === 'booking') {
           bookingsService.getById(notification.entityId).then(booking => {
             if (!active) return;
             setBookings(previous => booking
@@ -640,7 +640,7 @@ export function AppProvider({ children }) {
       }, filters);
     };
 
-    if (isAuthenticated && user) {
+    if (isAuthenticated && user && userRole && !isPlatformAdmin(userRole)) {
       bookingsChannel = setupBookingsRealtimeSubscription();
     }
 
@@ -654,6 +654,7 @@ export function AppProvider({ children }) {
 
   // Reload all data
   const reloadData = useCallback(async () => {
+    if (isPlatformAdmin(userRole)) return;
     try {
       const branchesData = await branchesService.getAll();
       const managedIds = userRole === 'manager' ? branchesData.map(branch => branch.id) : null;
