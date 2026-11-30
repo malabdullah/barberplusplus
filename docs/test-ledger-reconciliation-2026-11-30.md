@@ -126,7 +126,9 @@
 
 For each E row, Website and, where marked, Apps Manager first identify the authoritative ledger entry or private source, retention owner and a fingerprint. With separate approval, extract only the necessary definition into an access-controlled, encrypted location outside the public checkout. Keep exact originals there for provenance. Examine dynamic SQL, embedded values, grants, fixtures, snapshots and repair material for secret values or personal data. Use both a dedicated secret scanner and human review. Never publish a catalog dump, fixture rows, recovery material or a raw ledger export. If safe, prepare a minimal definition and synthetic tests in a separate reviewed branch; record the relation to the original and any deliberate redaction. If public-safe recovery is impossible, keep a private custody reference and sanitized fingerprint. Prove the result by disposable replay before proposing ledger alignment. Do not retroactively edit released migrations.
 
-## PR status
+See the [follow-up and exact pilot manifest](test-structure-preparation-2026-11-30.md) for the native impact, private recovery proposal and current PR check.
+
+## PR status at the initial inventory
 
 - **PR 194:** technical approval was posted against `06d828ca4fe604e7b38c08daabb3c5d6f32b3f3d`. GitHub recorded it as **COMMENTED** because the signed-in account authored the PR and formal self-approval was rejected. The recorded strict run was 106 passed, zero failed, zero blocked. [Commit-pinned review](https://github.com/malabdullah/barberplusplus/pull/194#pullrequestreview-6115581043)
 - **PR 195:** open against `dev` at `8e5568ce55e0155c95ab7ead511b62e0e44a9fed`. One fix-only commit, eight files. Application, database, browser, dependency and secret checks passed; reviewed-inputs skipped; **documentation-review failed**. No formal review decision or merge was recorded at inspection. The future policy migration still requires its separately reviewed release. [Fix-only PR](https://github.com/malabdullah/barberplusplus/pull/195) · [Outstanding check](https://github.com/malabdullah/barberplusplus/actions/runs/46457801542/job/141985447606)
