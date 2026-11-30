@@ -140,6 +140,8 @@ See [WhatsApp retirement](docs/whatsapp-retirement.md).
 
 ## 3. Customer functional requirements
 
+The public website footer links to the Kuwait App Store and Google Play listings beneath the Barber++ brand and tagline. Both links use official store badges in the selected interface language.
+
 1. Discovery must show currently eligible shops, barbers, services and locations.
    Favourites must revalidate moved/inactive targets before booking.
 2. Supported booking entry journeys converge on server-validated availability,
