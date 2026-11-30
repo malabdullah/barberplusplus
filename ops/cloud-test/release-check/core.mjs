@@ -3,28 +3,80 @@ import { createHmac } from 'node:crypto';
 
 export const TEST_ORIGIN = 'https://barber-test.alabdullah-cs.workers.dev';
 export const TEST_PROJECT = 'qvkucvcjmojjbphlzlks';
+export const RESERVATION = 'hosted-test-release-check';
 
-// Stored Auth role -> workspace. Stored `agent` is the ordinary Admin.
+const page = (path, ready, data = [], extra = {}) => ({ path, ready, data, ...extra });
+
+// Keys are stored Auth roles. Stored `agent` is the ordinary Admin and stored
+// `admin` is the Super Admin. `data` lists responses that must succeed.
 export const ROLES = {
-  customer: { login: '/customer/sign-in', home: '/customer', pages: ['/customer/account', '/customer/favourites', '/customer/sessions'] },
-  barber: { login: '/login', home: '/barber', pages: ['/barber', '/barber/bookings', '/barber/availability', '/barber/performance'] },
-  manager: { login: '/login', home: '/dashboard', pages: ['/dashboard', '/dashboard/bookings', '/dashboard/services', '/dashboard/barbers', '/dashboard/reports', '/dashboard/finances', '/dashboard/settlements', '/dashboard/billing'] },
-  agent: { login: '/login', home: '/admin', mfa: true, pages: ['/admin', '/admin/users', '/admin/users/barbers', '/admin/analytics', '/admin/audit/activity', '/admin/subscriptions'] },
-  admin: { login: '/login', home: '/admin', mfa: true, pages: ['/admin', '/admin/users/administrators', '/admin/settlements', '/admin/configuration/locations'] },
+  customer: { title: 'Customer', login: '/customer/sign-in', foreign: '/dashboard', pages: [
+    page('/customer/account', '.ca-account-layout', ['customer-auth:profile', 'customer-auth:bookings']),
+    page('/customer/favourites', '.ca-account-heading', ['customer-auth:favourites-list']),
+    page('/customer/sessions', '.account-session-current', ['account-tools:sessions']),
+  ] },
+  barber: { title: 'Barber', login: '/login', home: '/barber', label: 'Barber', foreign: '/admin', pages: [
+    page('/barber', '.dashboard-metrics', ['table:bookings']),
+    page('/barber/bookings', '.barber-bookings-page .calendar-grid', ['table:bookings']),
+    page('/barber/availability', '.availability-page .schedule-card', ['rpc:barber_availability']),
+    page('/barber/performance', '.reports-page .reports-heading', ['rpc:staff_reports']),
+  ] },
+  manager: { title: 'Manager', login: '/login', home: '/dashboard', label: 'Manager', foreign: '/admin', pages: [
+    page('/dashboard', '.dashboard-metrics', ['table:branches', 'table:bookings']),
+    page('/dashboard/bookings', '.manager-bookings-page .calendar-grid', ['table:bookings']),
+    page('/dashboard/services', '.services-page .services-toolbar', ['table:services']),
+    page('/dashboard/barbers', '.barbers-page .barber-invitations', ['table:barbers', 'invite-barber:list']),
+    page('/dashboard/reports', '.reports-page .reports-heading', ['rpc:staff_reports']),
+    page('/dashboard/finances', '.finances-page .finance-tabs', ['rpc:manager_finances']),
+    page('/dashboard/settlements', '.settlement-page .settlement-toolbar', ['rpc:shop_settlements']),
+    page('/dashboard/billing', '.manager-billing .subscription-main', ['rpc:subscription_billing']),
+  ] },
+  agent: { title: 'Admin', login: '/login', home: '/admin', label: 'Admin', foreign: '/dashboard', mfa: true, administrators: false, pages: [
+    page('/admin', '.admin-metrics-grid', ['rpc:count_users_by_role']),
+    page('/admin/users', '.admin-cards-grid'),
+    page('/admin/users/barbers', '.admin-roster-page .admin-table-container', ['table:barbers']),
+    page('/admin/analytics', '.analytics-charts-grid', ['table:bookings'], { atLeast: ['.analytics-metrics-grid > *', 4] }),
+    page('/admin/audit/activity', '.audit-page .audit-toolbar', ['table:audit_logs']),
+    page('/admin/subscriptions', '.billing-foundation .subscription-main', ['rpc:subscription_billing']),
+  ] },
+  admin: { title: 'Super Admin', login: '/login', home: '/admin', label: 'Super Admin', foreign: '/dashboard', mfa: true, administrators: true, pages: [
+    page('/admin', '.admin-metrics-grid', ['rpc:count_users_by_role']),
+    page('/admin/users/administrators', '.administrator-invite-form', ['rpc:manage_administrators']),
+  ] },
 };
+
+export function releaseArgument(value) {
+  if (!/^[0-9a-f]{40}$/.test(value || '')) throw new Error('Pass --release=<full 40-character commit deployed to hosted Test>.');
+  return value;
+}
+
+// Throws on any mismatch, so no role credential is used on a wrong deployment.
+export function verifyRuntime(source, release) {
+  let runtime;
+  try { runtime = JSON.parse(source.match(/Object\.freeze\((\{.*\})\);?\s*$/s)[1]); } catch { throw new Error('PREFLIGHT: the runtime configuration is unreadable.'); }
+  const expected = { environment: 'cloud-test', appUrl: TEST_ORIGIN, supabaseUrl: `https://${TEST_PROJECT}.supabase.co`, cloudTestProjectRef: TEST_PROJECT, release };
+  for (const [key, value] of Object.entries(expected)) if (runtime[key] !== value) throw new Error(`PREFLIGHT: ${key} is not the expected hosted Test value.`);
+}
+
+export function verifyGate({ closedStatus, openStatus, url, cookies }) {
+  if (closedStatus !== 401) throw new Error('PREFLIGHT: the Test access gate is not closed to anonymous visitors.');
+  if (openStatus !== 200 || new URL(url).origin !== TEST_ORIGIN) throw new Error('PREFLIGHT: the Test access gate did not accept the private credential.');
+  const host = new URL(TEST_ORIGIN).hostname;
+  const gate = cookies.filter(cookie => cookie.name === 'barber_test_access');
+  if (gate.length !== 1 || gate[0].domain !== host || !gate[0].httpOnly || !gate[0].secure || !gate[0].value) throw new Error('PREFLIGHT: the Test access cookie is invalid.');
+  return gate;
+}
 
 export function normalizeConfig(raw) {
   if (raw?.appUrl !== TEST_ORIGIN || raw?.projectRef !== TEST_PROJECT) throw new Error('Refusing to run: the private file is not for hosted Test.');
+  if (raw.reservedFor !== RESERVATION) throw new Error(`The private file must be reserved for ${RESERVATION}.`);
   if (!raw.accessPassword) throw new Error('The private file has no Test access password.');
-  const accounts = { ...raw.accounts };
-  // Older credentials.json files hold one shared staff password.
-  if (!raw.accounts && raw.staffPassword) {
-    for (const role of ['barber', 'manager', 'agent', 'admin']) accounts[role] = { email: `${role}@barber.test`, password: raw.staffPassword };
-  }
+  const accounts = raw.accounts || {};
   for (const [role, account] of Object.entries(accounts)) {
     if (!Object.hasOwn(ROLES, role)) throw new Error(`Unknown role in the private file: ${role}`);
     if (!account?.email || !account?.password) throw new Error(`Incomplete account for role: ${role}`);
-    if (!account.email.endsWith('.test')) throw new Error(`Only synthetic .test accounts are allowed: ${role}`);
+    // Dedicated identities only; a shared or owner login never matches.
+    if (!new RegExp(`^release-check-${role}-\\d+@example\\.test$`).test(account.email)) throw new Error(`Not a dedicated automation account: ${role}`);
   }
   return { accessUsername: raw.accessUsername || 'tester', accessPassword: raw.accessPassword, accounts };
 }
@@ -41,28 +93,40 @@ export function totp(secret, now = Date.now()) {
   return String((hash.readUInt32BE(hash[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
-// Blocks direct table, storage and account writes. RPCs and Functions stay
-// reachable because the pages read through them.
-export function isBlockedWrite(method, url) {
-  const { hostname, pathname } = new URL(url);
-  if (hostname !== `${TEST_PROJECT}.supabase.co` || ['GET', 'HEAD', 'OPTIONS'].includes(method)) return false;
-  if (pathname.startsWith('/storage/v1/')) return true;
-  if (pathname.startsWith('/rest/v1/')) return !pathname.startsWith('/rest/v1/rpc/');
-  if (pathname.startsWith('/auth/v1/')) return !/^\/auth\/v1\/(token|factors\/[^/]+\/(challenge|verify))$/.test(pathname);
-  return false;
+// Name a response the way page requirements refer to it.
+export function dataKey(address, body = '') {
+  const { pathname } = new URL(address);
+  if (pathname.startsWith('/rest/v1/rpc/')) return `rpc:${pathname.slice(13)}`;
+  if (pathname.startsWith('/rest/v1/')) return `table:${pathname.slice(9)}`;
+  if (!pathname.startsWith('/test-api/')) return '';
+  let action = '';
+  try { action = JSON.parse(body).action || ''; } catch { /* Unnamed calls never satisfy a requirement. */ }
+  return `${pathname.slice(10)}:${action}`;
 }
 
-export const isForbiddenHost = url => {
-  const { hostname } = new URL(url);
-  return /(^|\.)(barberplusplus\.com|malabdullah\.cloud)$/.test(hostname);
-};
+// Before two-step completes the database must refuse a platform role's data
+// requests. Judged from the request's own token, never from timing.
+export function deniedBeforeTwoStep(mfa, status, authorization) {
+  if (!mfa || status !== 403) return false;
+  try { return JSON.parse(Buffer.from(authorization.replace(/^Bearer /i, '').split('.')[1], 'base64url')).aal === 'aal1'; } catch { return false; }
+}
+
+// The Super Admin boundary, judged from server answers for one live session.
+export function administratorsVerdict(allowed, { control, list, code }) {
+  if (control !== 200) return 'control request failed, so the boundary is unproven';
+  if (allowed) return list === 200 ? '' : `expected access, got ${list}`;
+  const denied = [400, 401, 403].includes(list) && /SUPER_ADMIN_REQUIRED|FORBIDDEN|42501/.test(code || '');
+  return denied ? '' : `expected an explicit denial, got ${list}`;
+}
 
 export function redact(text, secrets) {
-  return secrets.filter(Boolean).reduce((value, secret) => value.split(secret).join('[redacted]'), String(text)).replace(/[\w.+-]+@[\w.-]+/g, '[email]').slice(0, 160);
+  return secrets.filter(Boolean).reduce((value, secret) => value.split(secret).join('[redacted]'), String(text))
+    .replace(/[\w.+-]+@[\w.-]+/g, '[email]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]').slice(0, 160);
 }
 
 export function summarize(results) {
-  const count = status => results.filter(result => result.status === status).length;
-  const totals = { PASS: count('PASS'), FAIL: count('FAIL'), BLOCKED: count('BLOCKED') };
-  return { totals, exitCode: totals.FAIL ? 1 : totals.BLOCKED || !totals.PASS ? 2 : 0 };
+  const empty = () => ({ PASS: 0, FAIL: 0, BLOCKED: 0 });
+  const totals = empty(); const byGroup = {};
+  for (const { group, status } of results) { totals[status] += 1; (byGroup[group] ||= empty())[status] += 1; }
+  return { totals, byGroup, exitCode: totals.FAIL ? 1 : totals.BLOCKED || !totals.PASS ? 2 : 0 };
 }
