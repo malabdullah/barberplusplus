@@ -14,7 +14,7 @@ import ThemeSelector from '../UI/ThemeSelector';
 import NavigationLink from './NavigationLink';
 import { usePublicNavigation } from './PublicNavigationContext';
 
-const workspaces = { super_admin: '/admin', admin: '/admin', manager: '/dashboard', barber: '/barber', agent: '/admin' };
+const workspaces = { super_admin: '/admin', admin: '/admin', manager: '/dashboard', barber: '/barber' };
 
 export default function PublicHeader() {
   const { t } = useTranslation();

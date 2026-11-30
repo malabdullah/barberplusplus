@@ -30,7 +30,6 @@ vi.mock('../lib/supabase', () => ({ supabase: {
   from: vi.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) })),
   removeChannel: vi.fn(),
 } }));
-vi.mock('../services/agent.service', () => ({ agentService: {} }));
 vi.mock('../services/customers.service', () => ({ customersService: {} }));
 vi.mock('../i18n', () => ({ default: { emit: vi.fn(), changeLanguage: vi.fn(), language: 'en' } }));
 vi.mock('../utils/logger', () => ({ default: { error: vi.fn(), warn: vi.fn(), debug: vi.fn() } }));

@@ -601,7 +601,6 @@
       "at": "في",
       "manager": "المدير",
       "barber": "الحلاق",
-      "agent": "وكيل",
       "admin": "المسؤول",
       "system": "النظام",
       "customer": "العميل"
@@ -1339,81 +1338,6 @@
       "variables": "المتغيرات المتاحة",
       "insertVariable": "انقر لإدراج المتغير",
       "preview": "معاينة"
-    }
-  },
-  "agent": {
-    "nav": {
-      "dashboard": "لوحة التحكم",
-      "bookings": "الحجوزات",
-      "customers": "العملاء",
-      "settings": "الإعدادات"
-    },
-    "dashboard": {
-      "title": "لوحة تحكم الوكيل",
-      "subtitle": "نظرة عامة على دعم العملاء",
-      "bookingsCreatedToday": "الحجوزات المنشأة اليوم",
-      "customersHelped": "العملاء الذين تمت مساعدتهم"
-    },
-    "bookings": {
-      "title": "إدارة الحجوزات",
-      "subtitle": "إنشاء وتعديل حجوزات العملاء",
-      "selectBranch": "اختر الفرع",
-      "selectBranchDesc": "اختر فرعاً لعرض وإدارة حجوزاته"
-    },
-    "customers": {
-      "title": "العملاء",
-      "subtitle": "إدارة ملفات العملاء وسجل الحجوزات",
-      "searchPlaceholder": "البحث بالهاتف أو الاسم...",
-      "searchHint": "أدخل حرفين على الأقل للبحث",
-      "totalCount": "{{count}} عميل",
-      "selectCustomer": "اختر عميلاً",
-      "selectCustomerDesc": "ابحث واختر عميلاً لعرض تفاصيله",
-      "noCustomersFound": "لم يتم العثور على عملاء",
-      "bookingHistory": "سجل الحجوزات",
-      "noBookings": "لا توجد حجوزات لهذا العميل",
-      "createBooking": "إنشاء حجز",
-      "addCustomer": "إضافة عميل",
-      "editCustomer": "تعديل العميل",
-      "deleteCustomer": "حذف العميل",
-      "deleteConfirmTitle": "حذف العميل؟",
-      "deleteConfirmMessage": "هل أنت متأكد من حذف {{name}}؟ سيتم تعطيل سجل العميل.",
-      "customerCreated": "تم إنشاء العميل بنجاح",
-      "customerUpdated": "تم تحديث العميل بنجاح",
-      "customerDeleted": "تم حذف العميل بنجاح",
-      "form": {
-        "customerInfo": "معلومات العميل",
-        "name": "اسم العميل",
-        "nameAr": "الاسم (بالعربية)",
-        "nameArPlaceholder": "مثال: محمد",
-        "phone": "رقم الهاتف",
-        "email": "البريد الإلكتروني",
-        "notes": "ملاحظات",
-        "tags": "العلامات",
-        "tagsHint": "افصل العلامات بفواصل",
-        "preferences": "التفضيلات",
-        "preferredBranch": "الفرع المفضل",
-        "preferredBarber": "الحلاق المفضل",
-        "status": "الحالة",
-        "blocked": "محظور",
-        "additionalInfo": "معلومات إضافية",
-        "namePlaceholder": "مثال: أحمد محمد",
-        "emailPlaceholder": "customer@example.com",
-        "notesPlaceholder": "أضف أي ملاحظات حول هذا العميل...",
-        "tagsPlaceholder": "VIP، منتظم، جديد"
-      },
-      "validation": {
-        "nameRequired": "اسم العميل مطلوب",
-        "phoneRequired": "رقم الهاتف مطلوب",
-        "phoneInvalid": "صيغة رقم الهاتف غير صالحة",
-        "phoneExists": "يوجد عميل بهذا الرقم بالفعل"
-      },
-      "stats": {
-        "totalBookings": "إجمالي الحجوزات",
-        "lastVisit": "آخر زيارة",
-        "memberSince": "عميل منذ"
-      },
-      "cancelBookingTitle": "إلغاء الحجز؟",
-      "cancelBookingMessage": "هل أنت متأكد من إلغاء الحجز في {{date}} الساعة {{time}}؟"
     }
   },
   "countries": {
@@ -2854,8 +2778,8 @@
       "admin": "مشرف",
       "manager": "مدير الصالون",
       "barber": "حلاق",
-      "agent": "وكيل الحجوزات",
-      "whatsapp_agent": "وكيل الحجوزات",
+      "agent": "مشرف",
+      "whatsapp_agent": "مشرف",
       "customer": "عميل",
       "unknown": "الجهة غير معروفة"
     },
