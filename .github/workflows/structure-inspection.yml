@@ -27,11 +27,12 @@ jobs:
         working-directory: baseline
         run: |
           set -eu
-          mkdir -p ../receipt
+          mkdir -p ../receipt supabase/.temp
+          echo 17.11.0.011 > supabase/.temp/postgres-version
           sha256sum supabase/migrations/*.sql > ../receipt/migrations.sha256
           sed -i '/^\[db.seed\]/,/^\[/s/^enabled = true/enabled = false/' supabase/config.toml
           npm ci > /tmp/structure-install.log
-          npx --no-install supabase start --exclude logflare,vector > /tmp/disposable-start.log 2>&1 || { tail -25 /tmp/disposable-start.log | sed -n '/ERROR:/p' | cut -c1-250; exit 1; }
+          npx --no-install supabase start --exclude logflare,vector > /tmp/disposable-start.log 2>&1 || { tail -30 /tmp/disposable-start.log | grep -Ei 'manifest|pull|unhealthy|error:|failed to' | cut -c1-250; exit 1; }
       - name: Fingerprint the disposable database
         run: |
           set -euo pipefail

@@ -38,7 +38,7 @@ ns as materialized (
  from pg_type t join ns n on n.oid=t.typnamespace where t.typrelid=0 and t.typelem=0
  union all select 'publication',r.ident,p.pubname,jsonb_build_array(p.pubinsert,p.pubupdate,p.pubdelete,p.pubtruncate,p.pubviaroot,pt.attnames,pt.rowfilter) from pg_publication_tables pt join pg_publication p using(pubname) join rel r on r.ident=format('%I.%I',pt.schemaname,pt.tablename)
 ), access(kind,ident,owner,acl) as (
- select 'schema',n.nspname,p.nspowner,coalesce(p.nspacl,acldefault('n',p.nspowner)) from ns n join pg_namespace p using(oid)
+ select 'schema',n.nspname::text,p.nspowner,coalesce(p.nspacl,acldefault('n',p.nspowner)) from ns n join pg_namespace p using(oid)
  union all select 'relation',ident,relowner,coalesce(relacl,acldefault(case when relkind='S' then 's' else 'r' end::"char",relowner)) from rel
  union all select 'routine',ident,proowner,coalesce(proacl,acldefault('f',proowner)) from proc
  union all select 'column',r.ident||'.'||quote_ident(a.attname),r.relowner,a.attacl from rel r join pg_attribute a on a.attrelid=r.oid where a.attnum>0 and not a.attisdropped and a.attacl is not null
@@ -59,11 +59,26 @@ ns as materialized (
  select s.type,s.identity,jsonb_agg(distinct jsonb_build_array(d.deptype,t.type,t.identity) order by jsonb_build_array(d.deptype,t.type,t.identity)) targets
  from edges d cross join lateral pg_identify_object(d.classid,d.objid,d.objsubid) s
  cross join lateral pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) t group by s.type,s.identity
+), platform as (
+ select n.oid,n.nspname from pg_namespace n where n.nspname in ('auth','storage','realtime','extensions','vault','cron','net','graphql','graphql_public','supabase_functions')
+), platform_grants(kind,ident,acl) as (
+ select 'schema',nspname::text,nspacl from pg_namespace where oid in(select oid from platform)
+ union all select 'relation',format('%I.%I',n.nspname,c.relname),c.relacl from pg_class c join platform n on n.oid=c.relnamespace where c.relacl is not null
+ union all select 'column',format('%I.%I.%I',n.nspname,c.relname,a.attname),a.attacl from pg_attribute a join pg_class c on c.oid=a.attrelid join platform n on n.oid=c.relnamespace where a.attacl is not null and a.attnum>0 and not a.attisdropped
+ union all select 'routine',format('%I.%I(%s)',n.nspname,p.proname,oidvectortypes(p.proargtypes)),p.proacl from pg_proc p join platform n on n.oid=p.pronamespace where p.proacl is not null
+), platform_shapes as (
+ select n.nspname,'relations' as kind,c.relname::text as name,jsonb_build_array(c.relkind,c.relrowsecurity,c.relforcerowsecurity,
+ array(select jsonb_build_array(a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated) from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped order by a.attnum)) as shape
+ from pg_class c join platform n on n.oid=c.relnamespace where c.relkind in ('r','p','v','m','S')
+ union all select n.nspname,'routines',p.proname||'('||oidvectortypes(p.proargtypes)||')',jsonb_build_array(pg_get_function_result(p.oid),p.prokind,p.prosecdef,p.provolatile) from pg_proc p join platform n on n.oid=p.pronamespace
 ), records as (
  select * from objs
  union all select kind||' access',ident,'',jsonb_build_array(pg_get_userbyid(owner),
  array(select jsonb_build_array(case when x.grantee=0 then 'PUBLIC' else pg_get_userbyid(x.grantee)::text end,pg_get_userbyid(x.grantor),x.privilege_type,x.is_grantable) v from aclexplode(acl)x order by v)) from access
  union all select 'dependency',identity,type,targets from dep
+ union all select 'effective routine access',p.ident,'',jsonb_build_array(has_function_privilege('anon',p.oid,'execute'),has_function_privilege('authenticated',p.oid,'execute'),has_function_privilege('service_role',p.oid,'execute')) from proc p
+ union all select 'platform bootstrap',nspname,kind,jsonb_agg(jsonb_build_array(name,shape) order by name collate "C") from platform_shapes group by nspname,kind
+ union all select 'platform ACL',ident,kind,jsonb_agg(jsonb_build_array(case when x.grantee=0 then 'PUBLIC' else pg_get_userbyid(x.grantee)::text end,pg_get_userbyid(x.grantor),x.privilege_type,x.is_grantable) order by case when x.grantee=0 then 'PUBLIC' else pg_get_userbyid(x.grantee)::text end collate "C",pg_get_userbyid(x.grantor)::text collate "C",x.privilege_type collate "C",x.is_grantable) from platform_grants g cross join lateral aclexplode(g.acl)x group by ident,kind
  union all select 'extension',extname,'',jsonb_build_array(extversion,extnamespace::regnamespace::text) from pg_extension
  union all select 'role',rolname,'',jsonb_build_array(rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls) from pg_roles
  union all select 'membership',pg_get_userbyid(member),pg_get_userbyid(roleid)||' via '||pg_get_userbyid(grantor),jsonb_build_array(admin_option,inherit_option,set_option) from pg_auth_members
