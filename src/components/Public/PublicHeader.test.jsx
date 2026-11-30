@@ -75,7 +75,7 @@ describe('simple public navigation', () => {
     expect(screen.getByRole('status')).toHaveTextContent('/book');
     expect(header().queryByRole('group', { name: 'Shops' })).not.toBeInTheDocument();
   });
-  it.each([['admin','/admin'],['manager','/dashboard'],['agent','/admin'],['super_admin','/admin'],['barber','/barber']])('takes signed-in %s back to the correct workspace', (role, path) => {
+  it.each([['admin','/admin'],['manager','/dashboard'],['super_admin','/admin'],['barber','/barber']])('takes signed-in %s back to the correct workspace', (role, path) => {
     state.isAuthenticated = true; state.userRole = role;
     mount();
     expect(header().getByRole('link', { name: 'Work mode' })).toHaveAttribute('href', path);
@@ -142,4 +142,10 @@ describe('simple public navigation', () => {
     expect(header().getByRole('group', { name: ar.publicNav.shops })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: ar.publicNav.closeMenu })).toHaveAttribute('aria-expanded', 'true');
   });
+});
+
+it('titles the support page and points the footer contact at the support address', async () => {
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={['/support']}><Routes><Route element={<PublicLayout />}><Route path="/support" element={<Destination />} /></Route></Routes></MemoryRouter></I18nextProvider>);
+  await waitFor(() => expect(document.title).toBe(`${en.settings.contactSupport} | Barber++`));
+  expect(screen.getByRole('link', { name: en.landing.footer.contact })).toHaveAttribute('href', 'mailto:support@barberplusplus.com');
 });

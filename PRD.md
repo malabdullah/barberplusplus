@@ -2,10 +2,10 @@
 
 | Document field | Value |
 |---|---|
-| Last reconciled | 27 November 2026, Asia/Kuwait |
+| Last reconciled | 30 November 2026, Asia/Kuwait (public pages and source; signed-in features not re-verified) |
 | Scope | Website product requirements, environment status and shared backend boundaries |
-| Production evidence baseline | `dd9ba1617f9872259fdf3932f52d38bb62531f30`, public runtime and delivered audit code verified on 27 November |
-| Production workflow | [45993257003](https://github.com/malabdullah/barberplusplus/actions/runs/45993257003), successful attempt 1 |
+| Production evidence baseline | `5fb79372e29a035f6c00a506e14b136aec5fbe5d`, public `runtime-config.js` release and public pages observed on 30 November |
+| Production workflow | [46354317552](https://github.com/malabdullah/barberplusplus/actions/runs/46354317552), concluded successfully |
 | Hosted Test | https://barber-test.alabdullah-cs.workers.dev; Supabase `qvkucvcjmojjbphlzlks` |
 | Working rules | [AGENTS.md](AGENTS.md) |
 | New maintainer / agent | [Handoff](docs/handoff.md), [state snapshot](docs/handoff-state.md), [architecture](docs/architecture.md), [documentation index](docs/README.md) |
@@ -49,7 +49,6 @@ is reserved for admin wording. Existing database/API identifiers are unchanged.
 | Barber | View assigned appointments, permitted profile/services and availability, personal performance and work history. A managed barber profile has no independent login. |
 | Admin | Platform oversight, permitted user/configuration management, audit, settlements and subscriptions; protected actions require current authorization/MFA. |
 | Super Admin | Additional administrator-management authority; ordinary Admin is not implicitly equivalent. |
-| Agent | Existing staff-assisted booking/customer workflows in the agent workspace; retired WhatsApp screens and messaging are not restored by this role. |
 
 One Auth account may have supported work and customer contexts. Authorization
 must resolve the active permitted context and current ownership; a shared email,
@@ -86,7 +85,8 @@ health check performed while editing this document.
 | Settlements | Separate platform-to-shop collection/commission/reconciliation ledger and manager visibility. Actual bank transfers occur outside Barber++. |
 | Subscriptions | Billing screens, pricing, capacity/access enforcement, renewal preferences, dated complimentary/manual access and discount-code administration; live gateway collection is postponed. |
 | Administration | Distinct Admin/Super Admin controls, user and account tools, location/configuration management, analytics, audit/security records and role/MFA boundaries. |
-| Notifications | Recipient-scoped website notifications and supported booking infrastructure. Apps Manager confirmed on 26 November that general Android Live booking/announcement delivery is enabled for eligible opted-in customers; one real Compact build 15 announcement/tap opened Favourites and original preferences were restored. This is not all-device/full-regression proof or Play publication approval. |
+| Store availability | The owner confirmed on 30 November that the Android app is live on Google Play; the public Kuwait App Store and Google Play listings both opened that day. The published version/build was not inspected; platform detail stays with Apps Manager. |
+| Notifications | Recipient-scoped website notifications and supported booking infrastructure. Apps Manager confirmed on 26 November that general Android Live booking/announcement delivery is enabled for eligible opted-in customers; one real Compact build 15 announcement/tap opened Favourites and original preferences were restored. This is not all-device/full-regression proof. |
 | 26 November additions | Completion payment-method selection with atomic receipt handling; unchanged confirmed-booking staff reminder 24 hours after appointment end; clearer publication blockers; recipient-scoped unread queries; managed-barber wizard action/return; Apple/Google signup for new invited barbers; branded standalone subscription invoice PDFs. |
 
 The Website release completion record confirms main `adb04de`, actual frontend
@@ -120,8 +120,9 @@ flags and migrations before testing or promoting any Test work.
 | Optional private written visit reviews | Future release; existing production numeric ratings remain. Retained Test work must be reconciled and reviewed before exposure. |
 | Help Center and Feature Requests | Separately deferred; Contact Support does not implement these systems. |
 | Live online payment launch | Requires separate acceptance, credentials/configuration, reconciliation and production authorization. Sandbox success is not live availability. |
-| Android public publishing | Apps Manager reports Play 1.2.0 (15) production submission is in review following separate owner approval. Managed publishing is ON; public publication requires Google approval and a separate publish action. General Live notification delivery was separately enabled and verified on 26 November; backend activation and a controlled device test do not authorize store publication. |
 | Native customer/staff delivery | Separate coordinator-managed assignments and platform acceptance. This website PRD does not claim no native implementation exists, nor certify any store release. Obtain current platform status through Apps Manager. |
+| B-Wallet and online payments | Intentionally postponed by the owner (30 November) and kept in separate GitHub branches for later implementation. See 2.2. |
+| Demo shops in production | The public "Atlas Grooming (Demo)" shops stay for testing; the owner will have them removed later. |
 | Broader finance/accounting scope | Automatic bank transfers, payroll/tax filing, inventory and complete accounting are outside the recorded manual-finance/settlement scope. |
 
 See [private written reviews](docs/future-releases/private-written-reviews.md).
@@ -132,15 +133,19 @@ all devices. Follow current coordinator/owner scope for that subsystem.
 ### 2.4 Retired functionality
 
 WhatsApp AI booking, messaging workers, conversation screens and related active
-integration settings are retired. Preserve historical customer/message records,
-applied migrations and compatible actor values. A retained `whatsapp_agent`
-identifier displayed as Agent does not enable messaging. Do not recreate the
+integration settings are retired. The Agent role and `/agent` workspace are also retired: they
+were unreachable in the 30 November production version, and their removal from the
+code is pending release. Stored role `agent` still identifies ordinary Admin accounts,
+and `whatsapp_agent` is still written for bookings Admins save, displayed as Admin.
+Renaming those values and deleting the historical WhatsApp tables are planned database
+work requiring a separate reviewed release. Until then preserve records and applied
+migrations. Do not recreate the
 old Sulaiman/Anthropic/Meta architecture from the previous PRD.
 See [WhatsApp retirement](docs/whatsapp-retirement.md).
 
 ## 3. Customer functional requirements
 
-The public website footer links to the Kuwait App Store and Google Play listings beneath the Barber++ brand and tagline. Both links use official store badges in the selected interface language.
+The public website footer links to the Kuwait App Store and Google Play listings beneath the Barber++ brand and tagline. Both links use official store badges in the selected interface language. The footer Contact link uses `support@barberplusplus.com` (the non-landing footer correction is pending release).
 
 1. Discovery must show currently eligible shops, barbers, services and locations.
    Favourites must revalidate moved/inactive targets before booking.
@@ -198,8 +203,8 @@ replace the later production status table above.
 Manager routes live under `/dashboard` (setup, branches, barbers, services,
 bookings, availability requests, My Chair, reports, finances, settlements and
 billing). Barber routes live under `/barber` (bookings, availability, profile,
-performance, logs, notifications and account settings). Agent booking/customer
-routes remain under `/agent`. Do not restore retired conversation routes.
+performance, logs, notifications and account settings). Do not restore the retired
+`/agent` workspace or conversation routes.
 
 ## 5. Reports, finances, settlements and subscriptions
 

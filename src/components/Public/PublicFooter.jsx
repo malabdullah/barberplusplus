@@ -36,7 +36,7 @@ export default function PublicFooter() {
       {brand}
       {customerFeaturesEnabled && <nav aria-label={t('publicNav.forCustomers')}><h2>{t('publicNav.forCustomers')}</h2><NavigationLink to="/book">{t('publicNav.book')}</NavigationLink><NavigationLink to="/customer/account">{t('publicNav.myAccount')}</NavigationLink><NavigationLink to="/customer/sign-in" state={{ returnTo }}>{t('publicNav.customerSignIn')}</NavigationLink></nav>}
       <nav aria-label={t('publicNav.forShops')}><h2>{t('publicNav.forShops')}</h2><NavigationLink to="/for-shops">{t('publicNav.shopFeatures')}</NavigationLink><NavigationLink to="/login">{t('publicNav.teamSignIn')}</NavigationLink></nav>
-      <nav aria-label={t('publicNav.help')}><h2>{t('publicNav.help')}</h2><NavigationLink to="/privacy">{t('landing.footer.privacy')}</NavigationLink><a href="mailto:alabdullah.cs@gmail.com">{t('landing.footer.contact')}</a></nav>
+      <nav aria-label={t('publicNav.help')}><h2>{t('publicNav.help')}</h2><NavigationLink to="/privacy">{t('landing.footer.privacy')}</NavigationLink><a href="mailto:support@barberplusplus.com">{t('landing.footer.contact')}</a></nav>
     </div>
     <p className="public-copyright">© {new Date().getFullYear()} {t('landing.footer.copyright')}</p>
   </footer>;

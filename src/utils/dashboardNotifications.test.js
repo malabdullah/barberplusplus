@@ -26,6 +26,8 @@ describe('dashboard notification navigation and copy', () => {
   it('renders customer attribution separately from staff and historical system actors', () => {
     expect(getAddedByConfig('customer').labelKey).toBe('bookings.addedBy.customer');
     expect(getAddedByConfig('manager').labelKey).toBe('bookings.addedBy.manager');
+    // Stored value the database writes for ordinary Admin accounts.
+    expect(getAddedByConfig('whatsapp_agent').labelKey).toBe('bookings.addedBy.admin');
   });
 });
 

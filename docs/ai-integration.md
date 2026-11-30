@@ -2,8 +2,8 @@
 
 WhatsApp/AI messaging workers, conversation screens and active integration
 settings are retired. Historical records and the compatible `whatsapp_agent`
-actor value are preserved; the UI labels that actor Agent. This identifier does
-not enable messaging. Do not recreate the former Sulaiman/Anthropic/Meta workflow.
+actor value are preserved. The database still writes that value for ordinary
+Admin accounts, so the UI labels it Admin; it does not enable messaging. Do not recreate the former Sulaiman/Anthropic/Meta workflow.
 
 The earlier statement that no native customer implementation exists is obsolete.
 iOS and Android are separate active customer repositories. Their actual
