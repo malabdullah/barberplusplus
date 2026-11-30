@@ -1,0 +1,49 @@
+name: Isolated structure inspection
+on:
+  push:
+    branches: [codex/structure-check-20261130]
+    paths: ['ops/structure-review/**', '.github/workflows/structure-inspection.yml']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: ['3fb4b1711ec528d4ab69a2ddebd4252d351cfb19','2e671abcdd6ba3958a4cb0fffb033d9af1eb925e']
+    runs-on: ubuntu-26.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.source }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: 24.20.0}
+      - name: Replay pinned migrations without seeds
+        working-directory: baseline
+        run: |
+          set -eu
+          mkdir -p ../receipt
+          sha256sum supabase/migrations/*.sql > ../receipt/migrations.sha256
+          sed -i '/^\[db.seed\]/,/^\[/s/^enabled = true/enabled = false/' supabase/config.toml
+          npm ci > /tmp/structure-install.log
+          npx --no-install supabase start --exclude logflare,vector > /tmp/disposable-start.log 2>&1 || { tail -25 /tmp/disposable-start.log | sed -n '/ERROR:/p' | cut -c1-250; exit 1; }
+      - name: Fingerprint the disposable database
+        run: |
+          set -euo pipefail
+          DB=supabase_db_barber-local-test
+          docker inspect --format '{{.Config.Image}} {{.Image}}' "$DB" > receipt/image.txt
+          run_sql() { docker exec -i -e PGOPTIONS='-c search_path=pg_catalog -c default_transaction_read_only=on' "$DB" psql -U postgres -d postgres -XqAt -v ON_ERROR_STOP=1 "$@"; }
+          run_sql -c 'show server_version' > receipt/version.txt
+          run_sql -c 'select version from supabase_migrations.schema_migrations order by version' > receipt/applied.txt
+          sed 's|.*supabase/migrations/||;s/_.*//' receipt/migrations.sha256 | diff - receipt/applied.txt
+          { echo 'copy ('; cat ops/structure-review/catalog.sql; echo ') to stdout with (format csv, header true);'; } | run_sql > receipt/objects.csv
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: baseline-${{ matrix.source }}
+          path: receipt/
+          retention-days: 3
