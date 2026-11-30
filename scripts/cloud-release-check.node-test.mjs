@@ -6,7 +6,9 @@ const base = { appUrl: TEST_ORIGIN, projectRef: TEST_PROJECT, accessPassword: 'g
 const api = `https://${TEST_PROJECT}.supabase.co`;
 
 test('matches the RFC 6238 SHA-1 vectors', () => {
-  const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  // Public RFC 6238 sample: the ASCII digits 1-9,0 twice, encoded as base32.
+  const bits = [...Buffer.from('1234567890'.repeat(2))].map(byte => byte.toString(2).padStart(8, '0')).join('');
+  const secret = bits.match(/.{5}/g).map(group => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[parseInt(group, 2)]).join('');
   assert.equal(totp(secret, 59000), '287082');
   assert.equal(totp(secret, 1111111109000), '081804');
   assert.throws(() => totp('not-base32!'));
