@@ -79,7 +79,7 @@ body:has(.landing-refresh)::before { display: none; }
 .lp-shops-image { width: 100%; height: auto; aspect-ratio: 1.85; object-fit: cover; border-radius: 10px; }
 .public-footer.lp-footer { padding: 24px 32px; background: var(--bg-primary); }
 .lp-footer .public-footer-inner { display: flex; align-items: center; gap: 24px; }
-.lp-footer .public-footer-brand { display: flex; align-items: center; gap: 24px; }
+.lp-footer .public-footer-identity { display: flex; align-items: center; gap: 24px; }
 .lp-footer .public-footer-brand .brand-logo { width: 148px; }
 .lp-footer .public-footer-brand p { padding-inline-start: 24px; border-inline-start: 1px solid var(--border-color); margin: 0; font-size: 13px; max-width: none; }
 .public-footer.lp-footer nav { margin-inline-start: auto; flex-direction: row; gap: 24px; }
@@ -150,7 +150,7 @@ body:has(.landing-refresh)::before { display: none; }
   .lp-team-link { justify-content: center; }
   .lp-shops-image { display: none; }
   .public-footer.lp-footer { padding: 24px 22px; }
-  .lp-footer .public-footer-inner, .lp-footer .public-footer-brand { gap: 16px; }
+  .lp-footer .public-footer-inner, .lp-footer .public-footer-identity { gap: 16px; }
   .lp-footer .public-footer-inner { flex-wrap: wrap; }
   .lp-footer .public-footer-brand { width: 100%; }
   .lp-footer .public-footer-brand .brand-logo { width: 32px; }
