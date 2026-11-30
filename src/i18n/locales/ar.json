@@ -1016,6 +1016,7 @@
       "audit": "السجلات والتدقيق"
     },
     "metrics": {
+      "unavailable": "غير متاح",
       "totalManagers": "إجمالي المديرين",
       "totalBarbers": "إجمالي الحلاقين",
       "totalBranches": "إجمالي الفروع",

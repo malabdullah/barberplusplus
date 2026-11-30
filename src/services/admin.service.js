@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { escapeLikeWildcards, sanitizeForCSV, sanitizeUUID, logErrorDev, redactIP, redactEmail, redactPII } from '../utils/security';
-import { getToday, getWeekStart, getWeekEnd } from '../utils/dateHelpers';
+import { getKuwaitDate } from '../utils/customerBooking';
 
 /**
  * Admin Service - Platform-wide administrative operations
@@ -81,65 +81,19 @@ export const adminService = {
    * Get platform-wide metrics for admin dashboard
    */
   getPlatformMetrics: async () => {
-    try {
-      const today = getToday();
-      const weekStart = getWeekStart();
-      const weekEnd = getWeekEnd();
-
-      // Parallel queries for efficiency
-      const [
-        managersResult,
-        barbersResult,
-        branchesResult,
-        todayBookingsResult,
-        weekBookingsResult,
-      ] = await Promise.all([
-        // Count managers (users with role=manager)
-        supabase.rpc('count_users_by_role', { role_filter: 'manager' }).then(res => res.error ? { data: 0 } : res),
-        // Count all barbers
-        supabase.from('barbers').select('id', { count: 'exact', head: true }),
-        // Count all branches
-        supabase.from('branches').select('id', { count: 'exact', head: true }),
-        // Today's bookings
-        supabase
-          .from('bookings')
-          .select('id', { count: 'exact', head: true })
-          .eq('date', today)
-          .not('status', 'in', '("cancelled","no_show")'),
-        // Week's completed bookings (for revenue)
-        supabase
-          .from('bookings')
-          .select('price')
-          .gte('date', weekStart)
-          .lte('date', weekEnd)
-          .eq('status', 'completed'),
-      ]);
-
-      // Calculate weekly revenue
-      const weeklyRevenue = weekBookingsResult.data?.reduce(
-        (sum, booking) => sum + (parseFloat(booking.price) || 0),
-        0
-      ) || 0;
-
-      return {
-        totalManagers: managersResult.data || 0,
-        totalBarbers: barbersResult.count || 0,
-        totalBranches: branchesResult.count || 0,
-        activeBookingsToday: todayBookingsResult.count || 0,
-        weeklyRevenue,
-        totalBookings: todayBookingsResult.count || 0,
-      };
-    } catch (error) {
-      logErrorDev('Error fetching platform metrics:', error);
-      return {
-        totalManagers: 0,
-        totalBarbers: 0,
-        totalBranches: 0,
-        activeBookingsToday: 0,
-        weeklyRevenue: 0,
-        totalBookings: 0,
-      };
-    }
+    const [managers, barbers, branches, bookings] = await Promise.all([
+      supabase.rpc('count_users_by_role', { role_filter: 'manager' }),
+      supabase.from('barbers').select('id', { count: 'exact', head: true }),
+      supabase.from('branches').select('id', { count: 'exact', head: true }),
+      supabase.from('bookings').select('id', { count: 'exact', head: true })
+        .eq('date', getKuwaitDate()).not('status', 'in', '("cancelled","no_show")'),
+    ]);
+    return {
+      totalManagers: managers.error ? null : managers.data,
+      totalBarbers: barbers.error ? null : barbers.count,
+      totalBranches: branches.error ? null : branches.count,
+      activeBookingsToday: bookings.error ? null : bookings.count,
+    };
   },
 
   // ===========================

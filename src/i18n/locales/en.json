@@ -1088,6 +1088,7 @@
       "audit": "Audit & Logs"
     },
     "metrics": {
+      "unavailable": "Unavailable",
       "totalManagers": "Total Managers",
       "totalBarbers": "Total Barbers",
       "totalBranches": "Total Branches",
