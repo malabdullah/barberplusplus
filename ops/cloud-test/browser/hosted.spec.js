@@ -8,7 +8,7 @@ async function chooseTheme(page, theme) {
 const state = JSON.parse(fs.readFileSync(new URL('../../../.cloud-test/credentials.json',import.meta.url)));
 const screenshot = name => path.resolve('.cloud-test',`${name}.png`);
 
-for (const [role, home] of [['admin','/admin'],['manager','/dashboard'],['agent','/agent'],['barber','/barber']]) {
+for (const [role, home] of [['admin','/admin'],['manager','/dashboard'],['agent','/admin'],['barber','/barber']]) {
   test(`${role}: hosted login, workspace, mobile Arabic and theme`, async ({page}) => {
     await page.goto('/login');
     await page.getByLabel('Email address',{exact:true}).fill(`${role}@barber.test`);

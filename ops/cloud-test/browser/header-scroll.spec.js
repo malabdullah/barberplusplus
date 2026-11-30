@@ -49,7 +49,7 @@ for (const language of ['en', 'ar']) {
   });
 }
 
-for (const [role, home] of [['admin', '/admin'], ['manager', '/dashboard'], ['agent', '/agent'], ['barber', '/barber']]) {
+for (const [role, home] of [['admin', '/admin'], ['manager', '/dashboard'], ['agent', '/admin'], ['barber', '/barber']]) {
   test(`${role} header and drawer stay joined while scrolling`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('barber-language', 'en'));
     await page.goto('/login');

@@ -19,7 +19,7 @@ Design system · Version 1.3 · Updated 8 November 2026
 
 The selected Bright Minimal homepage establishes the direction: a white canvas, strong charcoal typography, warm amber actions, clear product previews, and generous space. This system extends that direction into reusable components for the homepage and the management app. Owners and teams should quickly understand what the product does and see what to do next.
 
-The Bright Minimal direction and the two-tone B-with-++ logo are selected. The logo direction was approved on 31 October 2026. Detailed component specifications remain proposed. Customers create appointments through a booking page; WhatsApp is no longer part of the product.
+The Bright Minimal direction and the two-tone B-with-++ logo are selected. The logo direction was approved on 31 October 2026. Detailed component specifications remain proposed. Customers create appointments through a booking page.
 
 This document covers the light interface system and the logo's light, dark, compact and single-color treatments. The desktop and mobile dark previews demonstrate logo placement; a complete dark interface component specification remains outside this document. The linked assets include design references, presentation boards and the production logo export package.
 

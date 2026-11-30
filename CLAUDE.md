@@ -72,8 +72,10 @@ changes the trusted role. Managers and barbers can also act as customers
 | `barber` | `barber` | `/barber` |
 
 Database and Function code sees stored names, so "admin" means different roles on each
-side. The UI never yields role `agent`, so the remaining `/agent/*` routes
-(`allowedRole="agent"`) are unreachable. `super_admin` passes `admin` routes.
+side. Stored `agent` is every ordinary Admin: do not remove it as a WhatsApp leftover.
+The old `/agent` workspace is removed. `whatsapp_agent` is likewise still the actor value
+the database writes for Admins; the UI shows Admin.
+`super_admin` passes `admin` routes.
 Platform roles need an `aal2` session, as does any staff account with a verified
 factor; `ProtectedRoute` sends others to `/mfa-setup` and staff data is not loaded.
 Route checks are UI only: RLS, private schemas, grants and server routines authorize.
@@ -85,8 +87,7 @@ Route checks are UI only: RLS, private schemas, grants and server routines autho
   RPCs. A timed-out write may have committed: show "uncertain", do not blindly retry.
 - **Staff** use Supabase queries and RPCs. Bookings are saved by `staff_save_booking`
   and completed by `staff_booking_completion`; capacity and state changes are enforced
-  in the database. Do not add client-only rules or direct booking inserts (the legacy
-  insert in `agent.service.js` is not a pattern to copy).
+  in the database. Do not add client-only rules or direct booking inserts.
 - **Function calls** must use `src/lib/functionFetch.js`, which reroutes them to the
   gated `/test-api/` gateway in hosted Test.
 - Services convert snake_case to camelCase (`toFrontend`/`toDatabase`). Keep queries
@@ -107,8 +108,8 @@ selected project. Customer, subscription and settlement gates live in this file.
 `supabase/migrations/` is timestamped, ordered and immutable once applied. A schema
 change normally also needs `supabase/schema.expected.sql` (compared by `check:schema`)
 and pgTAP permission/denial tests in `supabase/tests/`. Hosted-Test-only migrations are
-in `ops/cloud-test/migrations/`. WhatsApp is retired: its tables and the
-`whatsapp_agent` value remain for compatibility only.
+in `ops/cloud-test/migrations/`. WhatsApp is retired; its historical
+tables remain until a reviewed release (`docs/whatsapp-retirement.md`).
 
 ### Delivery
 

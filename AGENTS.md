@@ -79,7 +79,7 @@ simulators for session-resetting tests and preserve owner accounts/preferences.
 
 ## Project Structure & Module Organization
 
-Barber++ is a React 18/Vite application backed by Supabase. Application code lives in `src/`: route-level screens are in `pages/` (including role-specific `admin/`, `agent/`, and `barber/` folders), reusable UI is in `components/`, and Supabase queries belong in `services/`. Shared state, hooks, helpers, constants, translations, and global styles live in their matching directories. Keep database migrations in `supabase/migrations/` and Deno Edge Functions in `supabase/functions/`. Static assets and hosting headers belong in `public/`.
+Barber++ is a React 18/Vite application backed by Supabase. Application code lives in `src/`: route-level screens are in `pages/` (including role-specific `admin/` and `barber/` folders), reusable UI is in `components/`, and Supabase queries belong in `services/`. Shared state, hooks, helpers, constants, translations, and global styles live in their matching directories. Keep database migrations in `supabase/migrations/` and Deno Edge Functions in `supabase/functions/`. Static assets and hosting headers belong in `public/`.
 
 ## Build, Test, and Development Commands
 

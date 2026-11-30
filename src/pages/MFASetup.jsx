@@ -60,7 +60,7 @@ export default function MFASetup() {
     try {
       await authService.verifyTotp(enrollment?.id || factor.id, code);
       const returnTo = new URLSearchParams(window.location.search).get('returnTo');
-      navigate(returnTo ? staffMfaReturn(returnTo) : ({super_admin:'/admin',admin:'/admin',manager:'/dashboard',barber:'/barber',agent:'/admin'})[userRole] || '/login', { replace: true });
+      navigate(returnTo ? staffMfaReturn(returnTo) : ({super_admin:'/admin',admin:'/admin',manager:'/dashboard',barber:'/barber'})[userRole] || '/login', { replace: true });
     } catch {
       setCode('');
       setError('mfa.invalidCode');

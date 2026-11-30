@@ -5,6 +5,22 @@
 
 # WhatsApp retirement and production release
 
+## Owner direction, 30 November 2026
+
+The owner asked for all WhatsApp functionality, including the Agent role, to be
+removed. The website change removes the unreachable `/agent` workspace, its service
+and translations. Two database items remain, pending a separately reviewed release:
+
+- Stored role `agent` identifies every ordinary **Admin** account, and
+  `whatsapp_agent` is the value the database writes when an Admin saves a booking.
+  Neither can be dropped until accounts, policies, routines and stored values move
+  to new names together; dropping them first would lock Admins out.
+- `whatsapp_conversations`, `whatsapp_messages` and `whatsapp_logs` hold historical
+  records. Deleting them is permanent and needs explicit owner confirmation plus
+  backup evidence and the steps below.
+
+## Original retirement
+
 The development change removes WhatsApp screens, delivery workers and integration
 settings. The future customer iOS/Android app and a separate staff app are not
 implemented by this change. Existing staff booking and customer workflows remain.
@@ -13,7 +29,7 @@ The migration unschedules the WhatsApp reminder job and removes the two booking
 reminder triggers. It does not delete or update customer, booking, reminder,
 message or conversation records. Existing historical tables, their access
 policies, old migration files and the legacy `whatsapp_agent` booking actor value
-remain for data integrity and compatibility; the UI labels that actor Agent.
+remain for data integrity and compatibility; the UI labels that actor Admin.
 
 Production delivery requires a separately reviewed release. The automatic
 controller intentionally rejects the migration: do not merge this change to main
