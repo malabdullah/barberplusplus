@@ -12,7 +12,8 @@ removed. The website change removes the unreachable `/agent` workspace, its serv
 and translations. Two database items remain, pending a separately reviewed release:
 
 - Stored role `agent` identifies every ordinary **Admin** account, and
-  `whatsapp_agent` is the value the database writes when an Admin saves a booking.
+  `whatsapp_agent` is the value database routines would write for a booking saved by
+  an Admin (the website has no Admin page for that).
   Neither can be dropped until accounts, policies, routines and stored values move
   to new names together; dropping them first would lock Admins out.
 - `whatsapp_conversations`, `whatsapp_messages` and `whatsapp_logs` hold historical

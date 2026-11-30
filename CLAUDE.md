@@ -40,6 +40,7 @@ These reach a running environment. Inspect the target before running them:
 
 | Command | Target |
 |---|---|
+| `test:release:cloud` | Hosted Test, read-only sign-in check; standing permission in `AGENTS.md` |
 | `test:e2e:cloud`, `test:cloud-backend`, `test:cloud-customer`, `test:cloud-checkout` | Hosted Test, with private `.cloud-test/` credentials |
 | `local:*`, `test:e2e`, `test:e2e:qa`, `test:local-*`, `check:schema`, `supabase test db` | Local runtime; only on explicit owner request |
 
@@ -73,8 +74,9 @@ changes the trusted role. Managers and barbers can also act as customers
 
 Database and Function code sees stored names, so "admin" means different roles on each
 side. Stored `agent` is every ordinary Admin: do not remove it as a WhatsApp leftover.
-The old `/agent` workspace is removed. `whatsapp_agent` is likewise still the actor value
-the database writes for Admins; the UI shows Admin.
+The old `/agent` workspace is removed. `whatsapp_agent` is likewise the actor value database
+routines would record for an Admin-saved booking; the UI shows Admin, but Admins have no
+page to save bookings.
 `super_admin` passes `admin` routes.
 Platform roles need an `aal2` session, as does any staff account with a verified
 factor; `ProtectedRoute` sends others to `/mfa-setup` and staff data is not loaded.

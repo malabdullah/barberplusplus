@@ -9,7 +9,7 @@ Update it after a verified release, hold/ownership change or handoff. Follow
 
 | Component | Last verified/reported state | How to refresh |
 |---|---|---|
-| Website running production | Runtime `5fb7937` observed on 30 November (release workflow 46354317552 succeeded). Previous `dd9ba16`: delivered Admin location audit code and website health verified on 27 November | [Production verification](releases/admin-location-audit-2026-11-27.md) |
+| Website running production | Runtime `2e671ab` observed on 30 November (release workflow 46385740200 succeeded; signed-out pages verified). Earlier `dd9ba16`: delivered Admin location audit code and website health verified on 27 November | [Production verification](releases/admin-location-audit-2026-11-27.md) |
 | Website documentation | Release records cover the 26 November city picker and the 27 November location audit fix | [Release index](releases/README.md) |
 | Website PR enforcement | Main requires application, browser, database, dependency-review, secret-scan and documentation-review; dev requires documentation-review | Read GitHub branch protection/rulesets and PR results; preserve concurrent changes |
 | Hosted Test | Isolated Worker/Supabase `qvkucvcjmojjbphlzlks`, retaining separate feature pilots | Read gated runtime and approved backend/migration identities; ask Website/Apps Manager for the current overlay and owner |
