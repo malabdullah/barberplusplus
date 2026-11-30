@@ -28,6 +28,11 @@
 .public-footer { padding: 48px 32px 24px; background: var(--bg-secondary); border-top: 1px solid var(--border-color); }
 .public-footer-inner { max-width: 1216px; margin-inline: auto; display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 40px; }
 .public-footer-brand p { color: var(--text-secondary); font-size: 15px; max-width: 280px; margin-top: 16px; }
+/* Google supplies transparent padding inside its official badge artwork. */
+.public-store-badges { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; margin-block-start: 16px; }
+.public-store-badges a { display: inline-flex; align-items: center; min-height: 44px; }
+.public-store-badges img { display: block; }
+.public-store-badges .public-google-play-badge { margin: -10px -9px; }
 .public-footer nav { display: flex; align-items: flex-start; flex-direction: column; }
 .public-footer h2 { font: 600 15px/1.5 var(--font-body); margin: 0 0 12px; }
 .public-footer nav a { color: var(--text-secondary); font-size: 14px; min-height: 44px; display: flex; align-items: center; }
