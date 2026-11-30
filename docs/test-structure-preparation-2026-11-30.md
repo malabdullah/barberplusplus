@@ -2,7 +2,15 @@
 
 ## Customer booking history
 
-The released migration sources retain the 50-appointment ceiling. The Test-only native patch identifies three ordered history reads across two private routines. Hosted Test's final definitions omit the old cap. Production runtime verification is pending authenticated access to the VPS provider. Source history alone cannot establish what is running there. The proposed Live read checks the recognized ordered history clauses in the two private readers and the public dispatcher's role. It returns counts or flags only. A missing or changed query shape is inconclusive.
+**Live caps customer booking history at 50 appointments.** On 30 November 2026, one read-only system catalog query counted each recognized date/time-ordered history read and checked whether its next clause imposed the 50-row cap. All three Live reads have the cap. The released migration sources agree with Live. Hosted Test omits the cap at these same three sites.
+
+| Live routine | Ordered history reads | Reads capped at 50 |
+|---|---:|---:|
+| `public.customer_account_api(text,jsonb)` | 0 (delegates to the private API) | 0 |
+| `private.customer_account_api(text,jsonb)` | 1 | 1 |
+| `private.customer_account_api_customer(text,jsonb)` | 2 | 2 |
+
+The check inspected definitions on the database server and returned only counts and presence flags. It read no customer rows. After the query, Hostinger showed the original firewall profile active, the temporary profile inactive, and its five original rules matching the pre-check list. The access and cleanup took under one minute.
 
 **Apps Manager assessment.** Both native clients filter the appointments already returned to them. iOS release source `cfb3619`, `BarberCustomer/AccountView.swift` lines 700–702, applies the Past tab and date range locally. Android release source `8bf51c0`, `core/CustomerData.kt` line 77 and `features/CustomerDataScreens.kt` lines 49–64, does the same and shows an empty state when there are no matches. A cap upstream can make an older owned appointment inaccessible in Past and in actions launched from that visit. A date-range search can appear empty even when an older visit exists. This is a visibility issue. Neither the number of affected accounts nor a loss of booking records follows from a definition check. Keep both reader definitions and the public dispatcher in the comparison. After a separately approved fix, a synthetic account with more than 50 appointments and a known older visit would test the boundary on both clients.
 
@@ -12,12 +20,12 @@ These entries belong to one recoverable account-cleanup tool. Website owns the b
 
 | Hosted Test entry | What the change does | Live evidence |
 |---|---|---|
-| 20261118082956 · core | Introduces the guarded gateway, batch and event records, recovery receipts and protected scope. | Unknown pending catalog check. |
-| 20261118084233 · qualify scope | Corrects how the gateway resolves its target and protected scope. Later entries replace the gateway. | Unknown. A gateway with the same name cannot prove this revision. |
-| 20261118084447 · local names | Corrects the scope, collection and locking helpers used to capture and protect a batch consistently. | Unknown. Helper presence alone cannot prove exact bodies. |
-| 20261118090820 · restore repair | Updates the gateway and schema fingerprint used during restoration and introduces repair records. | Unknown pending catalog check. Presence cannot establish execution or custody. |
+| 20261118082956 · core | Introduces the guarded gateway, batch and event records, recovery receipts and protected scope. | Live has `public.account_maintenance_gateway(text,jsonb)` and `private.maintenance_batches`. |
+| 20261118084233 · qualify scope | Corrects how the gateway resolves its target and protected scope. Later entries replace the gateway. | Live has the gateway and `private.maintenance_scope(jsonb)`. The historical revision is unverified. |
+| 20261118084447 · local names | Corrects the scope, collection and locking helpers used to capture and protect a batch consistently. | Live has the scope helper, `private.maintenance_collect(jsonb)` and `private.maintenance_lock_scope(jsonb)`. Exact bodies are unverified. |
+| 20261118090820 · restore repair | Updates the gateway and schema fingerprint used during restoration and introduces repair records. | Live has the gateway, a routine named `private.maintenance_schema_hash` and the `private.maintenance_code_repairs` relation. |
 
-The evidence is the Test ledger object inventory at reconciliation commit `4cc3fe3` and local private draft fingerprint `baf984401`. The draft does not reproduce the four hosted entries. An absence of the required gateway and supporting objects would rule out this implementation at inspection time. Presence would establish installed components only. A claim of exact historical revision requires separate fingerprint evidence.
+All seven distinct maintenance object checks returned present. The Live result establishes their installation. Enablement, usage, exact historical revision and custody remain unverified. The Test ledger inventory at `4cc3fe3` and the private draft fingerprint `baf984401` explain the roles of the components. The four source gaps remain open.
 
 **Proposed private backup.** With separate approval, Website should export just these four ordered migration statement arrays with version, order, byte lengths, source project and per-entry SHA-256. Include a signed manifest that can be checked offline. Stream the package directly into authenticated encryption using the recovery custodian's public recipient key. Store ciphertext in two access-controlled, versioned private locations, with recovery keys held separately. Have a second custodian decrypt a copy in a private workspace and check each original length, order and digest. Record only the custody reference and validation outcome in the reconciliation record. Keep customer rows, operational batch archives, Auth data and secrets out of this source backup. The backup has not been created.
 
