@@ -45,7 +45,7 @@ def schema(key):
     kind, identity, child = key
     if kind in ('role','membership','extension'):
         return '[cluster]'
-    if kind in ('schema','schema access'):
+    if kind in ('schema','schema access','platform bootstrap') or (kind == 'platform ACL' and child == 'schema'):
         return identity
     if kind == 'dependency':
         if ' on ' in identity:
