@@ -20,14 +20,7 @@ import './AdminDashboard.css';
 export default function AdminDashboard() {
   const { t } = useTranslation();
   const { user } = useApp();
-  const [metrics, setMetrics] = useState({
-    totalManagers: 0,
-    totalBarbers: 0,
-    totalBranches: 0,
-    totalBookings: 0,
-    activeBookingsToday: 0,
-    weeklyRevenue: 0,
-  });
+  const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -97,7 +90,7 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-metric-content">
             <span className="admin-metric-value">
-              {loading ? '...' : metrics.totalManagers}
+              {loading ? '...' : metrics?.totalManagers ?? t('admin.metrics.unavailable')}
             </span>
             <span className="admin-metric-label">{t('admin.metrics.totalManagers')}</span>
           </div>
@@ -109,7 +102,7 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-metric-content">
             <span className="admin-metric-value">
-              {loading ? '...' : metrics.totalBarbers}
+              {loading ? '...' : metrics?.totalBarbers ?? t('admin.metrics.unavailable')}
             </span>
             <span className="admin-metric-label">{t('admin.metrics.totalBarbers')}</span>
           </div>
@@ -121,7 +114,7 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-metric-content">
             <span className="admin-metric-value">
-              {loading ? '...' : metrics.totalBranches}
+              {loading ? '...' : metrics?.totalBranches ?? t('admin.metrics.unavailable')}
             </span>
             <span className="admin-metric-label">{t('admin.metrics.totalBranches')}</span>
           </div>
@@ -133,7 +126,7 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-metric-content">
             <span className="admin-metric-value">
-              {loading ? '...' : metrics.activeBookingsToday}
+              {loading ? '...' : metrics?.activeBookingsToday ?? t('admin.metrics.unavailable')}
             </span>
             <span className="admin-metric-label">{t('admin.metrics.todayBookings')}</span>
           </div>
