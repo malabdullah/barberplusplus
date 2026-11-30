@@ -31,6 +31,8 @@ All seven distinct maintenance object checks returned present. The Live result e
 
 ## Prepared structure comparison
 
+The approved run is complete. [Results, holds and replay receipts](test-structure-results-2026-11-30.md)
+
 The [object manifest](test-structure-pilot-objects.md) pins five pilot schemas, 30 tables, 62 exact routine signatures and 439 named table children. The identities come from the payment and mailbox carrier at `3fb4b17` and the pinned Apple QA and subscription pilot sources identified per row. Routine signatures and child identifiers were resolved using Test system catalogs. This preparation did not run a replay or diff.
 
 1. In a separately started CI job, replay only the release migration set from the pinned carrier tree on a clean database with the same PostgreSQL major version, extensions, roles and platform bootstrap. Pin the current release baseline explicitly and record both Git SHAs and the ordered migration checksums. Keep the hosted Test inventory at a recorded consistent read-only snapshot. Use no application rows or fixture data.
