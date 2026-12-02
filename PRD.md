@@ -102,7 +102,7 @@ that release; synthetic provider acceptance is not end-to-end provider evidence.
 | Feature | Test scope and production boundary |
 |---|---|
 | B-Wallet | Customer balances, top-ups, wallet/split payments and related refunds; retained in isolated Test pilots. Wallet tables/Functions were excluded from the 26 November production release. |
-| UPayments / MyFatoorah | Sandbox subscription, extra-barber-capacity and booking payments, callback/refund experiments. No live payment gateway is enabled by this PRD. |
+| MyFatoorah | Owner decision 2 Dec 2026: MyFatoorah is the only payment gateway. Sandbox subscription, extra-barber-capacity, B-Wallet top-up and booking payments; refunds are requested once and carried out by MyFatoorah. UPayments is removed (code, hosted Test database objects and Functions). No live payment gateway is enabled by this PRD. |
 | Shop payment choices | Pay at shop, online or both, including associated manual-approval payment journeys; remains part of payment pilots. Do not confuse this with released staff completion-method recording. |
 | Design previews | Synthetic `/design/*` subscription/billing previews are Test-only; they are not evidence of a real charge or entitlement. |
 | Native Test wallet scope | iOS Test 61/62 wallet work is separate from the Website pilot and retained local-only deltas require platform-owner reconciliation/approved transfer. Staged iOS 1.2.0 (34) is local/unuploaded and excludes wallet; none of this grants Live publication. See the native handoff through Apps Manager. |
