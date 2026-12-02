@@ -5,7 +5,7 @@
 export const ADDED_BY_TYPES = {
   MANAGER: 'manager',
   BARBER: 'barber',
-  // Legacy stored value the database still writes for ordinary Admin accounts.
+  // Legacy stored value that database routines record for ordinary Admin accounts.
   STORED_ADMIN: 'whatsapp_agent',
   ADMIN: 'admin',
   SYSTEM: 'system',

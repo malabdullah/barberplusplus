@@ -4,8 +4,8 @@
 |---|---|
 | Last reconciled | 30 November 2026, Asia/Kuwait (public pages and source; signed-in features not re-verified) |
 | Scope | Website product requirements, environment status and shared backend boundaries |
-| Production evidence baseline | `5fb79372e29a035f6c00a506e14b136aec5fbe5d`, public `runtime-config.js` release and public pages observed on 30 November |
-| Production workflow | [46354317552](https://github.com/malabdullah/barberplusplus/actions/runs/46354317552), concluded successfully |
+| Production evidence baseline | `2e671abcdd6ba3958a4cb0fffb033d9af1eb925e`, public `runtime-config.js` release and signed-out pages verified on 30 November; server image identity not inspected |
+| Production workflow | [46385740200](https://github.com/malabdullah/barberplusplus/actions/runs/46385740200), concluded successfully |
 | Hosted Test | https://barber-test.alabdullah-cs.workers.dev; Supabase `qvkucvcjmojjbphlzlks` |
 | Working rules | [AGENTS.md](AGENTS.md) |
 | New maintainer / agent | [Handoff](docs/handoff.md), [state snapshot](docs/handoff-state.md), [architecture](docs/architecture.md), [documentation index](docs/README.md) |
@@ -133,10 +133,11 @@ all devices. Follow current coordinator/owner scope for that subsystem.
 ### 2.4 Retired functionality
 
 WhatsApp AI booking, messaging workers, conversation screens and related active
-integration settings are retired. The Agent role and `/agent` workspace are also retired: they
-were unreachable in the 30 November production version, and their removal from the
-code is pending release. Stored role `agent` still identifies ordinary Admin accounts,
-and `whatsapp_agent` is still written for bookings Admins save, displayed as Admin.
+integration settings are retired. The Agent role and `/agent` workspace are also retired:
+they were unreachable and their code was removed in the 30 November production release
+`2e671ab`. Stored role `agent` still identifies ordinary Admin accounts,
+and database routines would record `whatsapp_agent` for a booking saved by an Admin,
+displayed as Admin. The website currently gives Admins no page to save bookings.
 Renaming those values and deleting the historical WhatsApp tables are planned database
 work requiring a separate reviewed release. Until then preserve records and applied
 migrations. Do not recreate the
@@ -145,7 +146,7 @@ See [WhatsApp retirement](docs/whatsapp-retirement.md).
 
 ## 3. Customer functional requirements
 
-The public website footer links to the Kuwait App Store and Google Play listings beneath the Barber++ brand and tagline. Both links use official store badges in the selected interface language. The footer Contact link uses `support@barberplusplus.com` (the non-landing footer correction is pending release).
+The public website footer links to the Kuwait App Store and Google Play listings beneath the Barber++ brand and tagline. Both links use official store badges in the selected interface language. The footer Contact link uses `support@barberplusplus.com`.
 
 1. Discovery must show currently eligible shops, barbers, services and locations.
    Favourites must revalidate moved/inactive targets before booking.
