@@ -1,5 +1,5 @@
 import { checkoutUrl, fils, invoiceClosed, transactionOutcome } from '../myfatoorah-subscription/handler.ts';
-import { pilotSite } from './upayments.ts';
+import { pilotSite } from './payment-site.ts';
 
 type Data = Record<string, any>;
 type Config = { token: string; rpc: (action: string, id: string | null, data: Data) => Promise<any>; fetcher?: typeof fetch };
@@ -90,18 +90,42 @@ export function myfatoorahBooking(config: Config) {
   };
 }
 
-// The website chooses a provider on the server. Native clients retain the old
-// adapter until separately authorized to integrate MyFatoorah.
-export function bookingProviderRouter(upayments: any, myfatoorah: ReturnType<typeof myfatoorahBooking>) {
+// MyFatoorah is the only website payment provider. A shop that is not enrolled
+// for MyFatoorah takes payment at the shop: its slots come from the shared
+// booking database call, and every online payment step is refused there.
+export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahBooking>, shopSlots: (data: Data) => Promise<unknown>) {
   return {
-    slots: async (data: Data) => await myfatoorah.route(data) ? myfatoorah.slots(data) : upayments.slots(data),
-    start: async (data: Data, capability: string, wallet?: number) => await myfatoorah.route(data)
-      ? myfatoorah.start(data, capability, wallet) : upayments.start(data, capability, wallet),
-    check: async (capability: string, identity: Data = {}) => await myfatoorah.route({ capability })
-      ? myfatoorah.check(capability, identity) : upayments.check(capability, identity),
-    requestApproval: async (data: Data) => await myfatoorah.route(data)
-      ? myfatoorah.requestApproval(data) : upayments.requestApproval(data),
-    approvalCheckout: async (id: string, capability: string, wallet: number, identity: Data, language: string) => await myfatoorah.route({}, id)
-      ? myfatoorah.approvalCheckout(id, capability, wallet, identity, language) : upayments.approvalCheckout(id, capability, wallet, identity, language),
+    slots: async (data: Data) => await myfatoorah.route(data) ? myfatoorah.slots(data) : shopSlots(data),
+    start: (data: Data, capability: string, wallet?: number) => myfatoorah.start(data, capability, wallet),
+    check: (capability: string, identity: Data = {}) => myfatoorah.check(capability, identity),
+    requestApproval: (data: Data) => myfatoorah.requestApproval(data),
+    approvalCheckout: (id: string, capability: string, wallet: number, identity: Data, language: string) =>
+      myfatoorah.approvalCheckout(id, capability, wallet, identity, language),
+  };
+}
+
+// The minute cron still calls the original sweep path until the Test database
+// cleanup renames it. The MyFatoorah check runs here on its own; the legacy
+// native adapter, while it exists, only sweeps its own attempts afterwards.
+export const bookingSweepPath = '/customer-booking/upayments/sweep';
+export function bookingBackground(deps: {
+  myfatoorah?: { sweep: (secret: string) => Promise<void> };
+  legacy?: (req: Request) => Promise<Response>;
+  web: (req: Request) => Promise<Response>;
+}) {
+  return async (req: Request) => {
+    if (!new URL(req.url).pathname.endsWith(bookingSweepPath)) return deps.legacy ? deps.legacy(req) : deps.web(req);
+    if (req.method !== 'POST') return new Response(null, { status: 405 });
+    const secret = req.headers.get('x-booking-sweep') || '';
+    if (!/^[a-f0-9]{64}$/.test(secret)) return new Response(null, { status: 401 });
+    if (!deps.myfatoorah && !deps.legacy) return new Response(null, { status: 404 });
+    let status = 204;
+    if (deps.myfatoorah) {
+      try { await deps.myfatoorah.sweep(secret); }
+      catch (error) { status = error instanceof Error && error.message.includes('FORBIDDEN') ? 403 : 503; }
+    }
+    // Each provider's attempts are checked independently of the other's outcome.
+    const legacy = deps.legacy ? (await deps.legacy(req)).status : 204;
+    return new Response(null, { status: status !== 204 ? status : legacy });
   };
 }

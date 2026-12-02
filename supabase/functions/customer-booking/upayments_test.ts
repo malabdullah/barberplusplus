@@ -1,4 +1,5 @@
-import { bookingPaymentPilot, pilotProject, pilotSite } from './upayments.ts';
+import { bookingPaymentPilot } from './upayments.ts';
+import { pilotProject, pilotSite } from './payment-site.ts';
 import { sign } from '../_shared/upayments-sandbox.ts';
 
 const id = '44ca29a4-b646-4836-a62c-367463ef4307';

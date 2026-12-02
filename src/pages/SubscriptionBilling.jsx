@@ -3,8 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import SubscriptionInvoices from '../components/Subscriptions/SubscriptionInvoices';
-import MyFatoorahTestCheckout from '../components/Subscriptions/MyFatoorahTestCheckout';
-import UPaymentsTestCheckout, { showUPaymentsTest } from '../components/Subscriptions/UPaymentsTestCheckout';
+import MyFatoorahTestCheckout, { showMyFatoorahTest } from '../components/Subscriptions/MyFatoorahTestCheckout';
 import { useApp } from '../context/AppContext';
 import { billingWriteIntent, subscriptionRpc } from '../services/subscriptionBilling.service';
 import { previewFixedFils } from '../utils/subscriptionPreview';
@@ -41,11 +40,7 @@ const freshCode = { code: '', kind: 'percent', value: '20', eligibility: 'monthl
 
 export default function SubscriptionBilling({ admin = false, codesOnly = false }) {
   const { businessId } = useParams();
-  const [paymentReturn] = useState(() => showUPaymentsTest && new URLSearchParams(window.location.search).get('upayments')?.split('?')[0] === 'return');
-  useEffect(() => {
-    if (paymentReturn) window.history.replaceState(window.history.state, '', window.location.pathname);
-    // Clear provider return parameters without restarting the manager route.
-  }, [paymentReturn]);
+  const [paymentReturn] = useState(() => showMyFatoorahTest && new URLSearchParams(window.location.search).get('myfatoorah')?.split('?')[0] === 'return');
   const { user, theme, language } = useApp();
   const { t } = useTranslation();
   const bp = (key, options) => t(`billingPreview.${key}`, options);
@@ -53,7 +48,7 @@ export default function SubscriptionBilling({ admin = false, codesOnly = false }
   const fb = (key, options) => t(`subscriptionFoundation.${key}`, options);
   const [rows, setRows] = useState([]);
   const [detail, setDetail] = useState(null);
-  const [upaymentsBusiness, setUPaymentsBusiness] = useState(null);
+  const [paymentBusiness, setPaymentBusiness] = useState(null);
   const [selectedId, setSelectedId] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -171,7 +166,7 @@ export default function SubscriptionBilling({ admin = false, codesOnly = false }
     <div><dt>{fb('renewalPreference')}</dt><dd>{fb(detail.renewalRequested ? 'renewalRequested' : 'renewalStopped')}</dd></div>
   </dl>;
   const invoices = detail && <SubscriptionInvoices key={detail.id}
-    business={detail} allowPdfDownload={showUPaymentsTest} date={date} money={money}/>;
+    business={detail} allowPdfDownload={showMyFatoorahTest} date={date} money={money}/>;
   const history = detail && (detail.history.length
     ? <ol className="subscription-history">{detail.history.map(entry => <li key={entry.id}>
       <div><strong>{fb(`actions.${entry.action}`)}</strong><time dateTime={entry.created_at}>{date(entry.created_at)}</time></div>
@@ -217,13 +212,11 @@ export default function SubscriptionBilling({ admin = false, codesOnly = false }
             {detail.canManage
               ? <button type="button" className="billing-primary" onClick={() => { setFrequency(detail.nextFrequency || detail.frequency); setRenewal(detail.renewalRequested); open('preferences'); }}>{bp('manageSubscription')}</button>
               : <span>{fb('managedBy', { name: detail.managerName })}</span>}
-            {upaymentsBusiness !== detail.id && <p>{fb('paymentsUnavailable')}</p>}
+            {paymentBusiness !== detail.id && <p>{fb('paymentsUnavailable')}</p>}
           </div>
         </section>
-        {showUPaymentsTest && detail.canManage && <UPaymentsTestCheckout key={`upayments:${detail.id}`}
-          business={detail} date={date} money={money} returnPending={paymentReturn} onEligible={setUPaymentsBusiness} onPaid={refreshBilling}/>}
-        {showUPaymentsTest && detail.canManage && <MyFatoorahTestCheckout key={`myfatoorah:${detail.id}`}
-          business={detail} date={date} money={money} returnPending={new URLSearchParams(window.location.search).get('myfatoorah')?.split('?')[0] === 'return'} onEligible={setUPaymentsBusiness} onPaid={refreshBilling}/>}
+        {showMyFatoorahTest && detail.canManage && <MyFatoorahTestCheckout key={`myfatoorah:${detail.id}`}
+          business={detail} date={date} money={money} returnPending={paymentReturn} onEligible={setPaymentBusiness} onPaid={refreshBilling}/>}
         <div className="manager-billing-disclosures" key={`disclosures:${detail.id}`}>
           <BillingDisclosure title={sp('calculator')}>
             <form className="subscription-form manager-billing-estimate" onSubmit={estimate}>

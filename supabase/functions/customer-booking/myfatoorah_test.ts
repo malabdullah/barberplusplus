@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { myfatoorahBooking, bookingProviderRouter } from './myfatoorah.ts';
+import { bookingBackground, bookingSweepPath, myfatoorahBooking, websiteBookingPayments } from './myfatoorah.ts';
 const id = '11111111-1111-4111-8111-111111111111';
 const capability = '22222222-2222-4222-8222-222222222222';
 const invoice = '1234567';
@@ -87,14 +87,38 @@ Deno.test('MyFatoorah adapter refuses wallet funds and native checkout', async (
   await assert.rejects(() => f.adapter.start({ id }, capability, 0, true));
   assert.equal(f.calls.length, 0);
 });
-Deno.test('website provider routing preserves the existing UPayments adapter', async () => {
-  let myf = false;
-  const adapter: any = { route: () => Promise.resolve(myf), slots: () => Promise.resolve('myfatoorah') };
-  const router = bookingProviderRouter({ slots: () => Promise.resolve('upayments') }, adapter);
-  assert.equal(await router.slots({}), 'upayments'); myf = true;
-  assert.equal(await router.slots({}), 'myfatoorah');
+Deno.test('website payments use MyFatoorah only; unenrolled shops get shared at-shop slots', async () => {
+  let enrolled = false; const used: string[] = [];
+  const adapter: any = { route: () => Promise.resolve(enrolled), slots: () => Promise.resolve('myfatoorah'),
+    start: () => { used.push('start'); return Promise.resolve('myfatoorah-start'); },
+    check: () => { used.push('check'); return Promise.resolve(null); } };
+  const website = websiteBookingPayments(adapter, () => Promise.resolve('shop'));
+  assert.equal(await website.slots({}), 'shop'); enrolled = true;
+  assert.equal(await website.slots({}), 'myfatoorah');
+  enrolled = false;
+  assert.equal(await website.start({ id }, capability), 'myfatoorah-start');
+  await website.check(capability);
+  assert.deepEqual(used, ['start', 'check']);
 });
-
+Deno.test('booking sweep runs the MyFatoorah check on its own and keeps other paths intact', async () => {
+  const secret = 'a'.repeat(64); const order: string[] = [];
+  const sweep = (path = bookingSweepPath, headers: Record<string, string> = { 'x-booking-sweep': secret }, method = 'POST') =>
+    new Request('https://example.test/functions/v1' + path, { method, headers });
+  const ok = () => Promise.resolve(new Response(null, { status: 204 }));
+  const web = () => { order.push('web'); return Promise.resolve(new Response('web')); };
+  const mf = { sweep: (value: string) => { assert.equal(value, secret); order.push('myfatoorah'); return Promise.resolve(); } };
+  const onlyMf = bookingBackground({ myfatoorah: mf, web });
+  assert.equal((await onlyMf(sweep())).status, 204);
+  assert.equal((await onlyMf(sweep(bookingSweepPath, {}))).status, 401);
+  assert.equal((await onlyMf(sweep(bookingSweepPath, { 'x-booking-sweep': secret }, 'GET'))).status, 405);
+  assert.equal(await (await onlyMf(sweep('/customer-booking'))).text(), 'web');
+  const both = bookingBackground({ myfatoorah: mf, legacy: () => { order.push('legacy'); return ok(); }, web });
+  assert.equal((await both(sweep())).status, 204);
+  assert.deepEqual(order, ['myfatoorah', 'web', 'myfatoorah', 'legacy']);
+  const failing = bookingBackground({ myfatoorah: { sweep: () => Promise.reject(Error('P0001 UPAYMENTS_FORBIDDEN')) }, legacy: ok, web });
+  assert.equal((await failing(sweep())).status, 403);
+  assert.equal((await bookingBackground({ web })(sweep())).status, 404);
+});
 Deno.test('UPayments parity: cancelled bank transaction remains retryable on its pending MyFatoorah invoice', async () => {
   const f=fixture({cancelled:true});await f.adapter.start({id},capability);
   const result=await f.adapter.check(capability);

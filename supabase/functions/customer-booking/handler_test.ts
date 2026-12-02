@@ -395,3 +395,11 @@ Deno.test('website provider selection does not replace the native or legacy paym
   assert((await(await call({'x-barber-native-wallet':'1'})).json()).provider==='original-native');
   assert((await(await call({})).json()).provider===undefined);
 });
+
+Deno.test('the Test website never falls back to the legacy native payment adapter', async () => {
+  const appUrl='https://app.example.test'; const ref='abcdefghijklmnopqrst'; const gate='test-gateway-secret-with-enough-characters';
+  const handler=make({environment:'cloud-test',appUrl,publicUrl:'https://'+ref+'.supabase.co',cloudTestProjectRef:ref,cloudAccessKey:gate,shopPaymentPolicy:true,
+    paymentPilot:{slots:async()=>({provider:'original-native'}),start:async()=>null,check:async()=>null}});
+  const response=await handler(new Request(appUrl,{method:'POST',headers:{Origin:appUrl,'x-cloud-test-key':gate,'x-barber-test-web':'1'},body:JSON.stringify({action:'slots',...selection})}));
+  assert((await response.json()).provider!=='original-native');
+});

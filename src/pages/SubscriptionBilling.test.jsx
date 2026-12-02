@@ -56,13 +56,13 @@ it('uses backend totals and re-reads after a saved preference', async () => {
 });
 it('replaces the checkout after a billing refresh and quotes the edited discount code', async () => {
   fetch.mockImplementation(async (_url, options) => {
-    if (_url.includes('myfatoorah')) return Response.json({ eligible: false });
+    expect(_url).toContain('myfatoorah');
     const { action, code } = JSON.parse(options.body);
     if (action === 'read') return Response.json({ eligible: true });
     return Response.json({ subtotalFils: 30000, discountFils: code === 'TEST25' ? 7500 : 0, totalFils: code === 'TEST25' ? 22500 : 30000 });
   });
   open();
-  const originalCheckout = await screen.findByRole('region', { name: 'UPayments checkout' });
+  const originalCheckout = await screen.findByRole('region', { name: 'MyFatoorah checkout' });
   const billingRpc = rpc.getMockImplementation();
   let finishRefresh;
   const refreshRead = new Promise(resolve => { finishRefresh = resolve; });
@@ -72,7 +72,7 @@ it('replaces the checkout after a billing refresh and quotes the edited discount
   await waitFor(() => expect(rpc.mock.calls.filter(([action]) => action === 'detail')).toHaveLength(2));
   expect(originalCheckout).not.toBeInTheDocument();
   finishRefresh(business);
-  const checkout = within(await screen.findByRole('region', { name: 'UPayments checkout' }));
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
   const field = checkout.getByRole('textbox', { name: 'Discount code' });
   fireEvent.change(field, { target: { value: 'TEST25' } });
   expect(field).toHaveValue('TEST25');
@@ -91,11 +91,11 @@ it('reviews a mid-term capacity purchase and refreshes paid places after verific
   const quote = { quoteId: 'capacity-quote', kind: 'capacity', count: 4, addedPlaces: 1, totalFils: 5001, periodEnd };
   rpc.mockImplementation(async action => action === 'businesses' ? { rows: [active] } : { ...active, paidCapacity: capacity });
   fetch.mockImplementation(async (_url, options) => {
-    if (_url.includes('myfatoorah')) return Response.json({ eligible: false });
+    expect(_url).toContain('myfatoorah');
     const { action, ...intent } = JSON.parse(options.body);
     switch (action) {
       case 'quote':
-        expect(intent).toEqual({ businessId: 'one', kind: 'capacity', count: 4 });
+        expect(intent).toEqual({ businessId: 'one', kind: 'capacity', count: 4, paymentMethod: 'KNET' });
         return Response.json(quote);
       case 'start':
         expect(intent).toMatchObject({ kind: 'capacity', count: 4, quote });
@@ -110,12 +110,12 @@ it('reviews a mid-term capacity purchase and refreshes paid places after verific
     }
   });
   open();
-  const checkout = within(await screen.findByRole('region', { name: 'UPayments checkout' }));
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
   expect(checkout.getByRole('spinbutton')).toHaveValue(4);
   expect(checkout.queryByText('Discount code')).toBeNull();
   fireEvent.click(checkout.getByRole('button', { name: 'Review additional places' }));
   await checkout.findByText('KD 5.001');
-  fireEvent.click(checkout.getByRole('button', { name: 'Pay with UPayments (Test)' }));
+  fireEvent.click(checkout.getByRole('button', { name: 'Pay with MyFatoorah (Test)' }));
   fireEvent.click(await checkout.findByRole('button', { name: 'Check payment' }));
   await screen.findByText('4 paid places', { exact: false });
   expect(screen.getByRole('link', { name: 'Manage barbers' })).toHaveAttribute('href', '/dashboard/barbers');

@@ -1,8 +1,10 @@
 import { nativeWalletReturnUrl } from '../_shared/native-wallet-test.ts';
 import { authorizedWebhook, bodyText, fils, sandboxRequester } from '../_shared/upayments-sandbox.ts';
 
-export const pilotProject = 'https://qvkucvcjmojjbphlzlks.supabase.co';
-export const pilotSite = 'https://barber-test.alabdullah-cs.workers.dev';
+import { pilotProject, pilotSite } from './payment-site.ts';
+
+// Legacy native-app adapter only. The website uses MyFatoorah. Remove this file
+// once the iPhone and Android Test apps take booking payments through MyFatoorah.
 const callback = pilotProject + '/functions/v1/customer-booking/upayments/webhook/';
 const tokenPattern = /^[A-Za-z0-9_-]{10,90}$/;
 const orderPattern = /^[A-Za-z0-9_-]{12,255}$/;

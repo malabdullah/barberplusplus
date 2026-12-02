@@ -106,7 +106,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       const nativeWallet = !testWebsite && deps.environment === 'cloud-test'
         && deps.shopPaymentPolicy === true && requestsNativeWallet(req);
       const paymentClient = testWebsite || nativeWallet;
-      const pilot = testWebsite ? deps.websitePaymentPilot || deps.paymentPilot : nativeWallet ? deps.paymentPilot : undefined;
+      const pilot = testWebsite ? deps.websitePaymentPilot : nativeWallet ? deps.paymentPilot : undefined;
       const applyShopPolicy = paymentClient && deps.shopPaymentPolicy;
       const online = body.action === 'online-start';
       const requestApproval = body.action === 'online-request-approval';

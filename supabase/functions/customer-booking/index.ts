@@ -5,8 +5,9 @@ import { createCustomerBookingHandler } from './handler.ts';
 import { confirmGooglePhone, startGoogleTestPhone } from './google-phone.ts';
 import { bookingMonth } from './statistics.ts';
 import { bookingRPC, recoveredServiceNames } from './native-compatibility.ts';
-import { bookingPaymentPilot, pilotProject, pilotSite } from './upayments.ts';
-import { myfatoorahBooking, bookingProviderRouter } from './myfatoorah.ts';
+import { bookingPaymentPilot } from './upayments.ts';
+import { pilotProject, pilotSite } from './payment-site.ts';
+import { bookingBackground, myfatoorahBooking, websiteBookingPayments } from './myfatoorah.ts';
 
 const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const admin = createClient(Deno.env.get('SUPABASE_URL') || '', secret, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -37,14 +38,15 @@ type RecoveryRow = {
 const sandboxToken = Deno.env.get('UPAYMENTS_SANDBOX_TOKEN') || '';
 const sandboxSecret = Deno.env.get('UPAYMENTS_SANDBOX_HMAC') || '';
 const shopPaymentPolicy = cloudTest && Deno.env.get('SUPABASE_URL') === pilotProject && Deno.env.get('APP_URL') === pilotSite;
+const bookingRpc = async (action: string, id: string | null, data: Record<string, unknown>) => {
+  const result = await admin.rpc('upayments_test_booking', { p_action: action, p_id: id, p_data: data });
+  if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
+  return result.data;
+};
+// Legacy: only the native Test apps still pay through UPayments (see upayments.ts).
 const pilot = shopPaymentPolicy && sandboxToken && sandboxSecret ? bookingPaymentPilot({
     token: sandboxToken, secret: sandboxSecret,
-    rpc: async (action, id, data) => {
-      if (action === 'sweep' && myfatoorah) await myfatoorah.sweep(String(data.secret || ''));
-      const result = await admin.rpc('upayments_test_booking', { p_action: action, p_id: id, p_data: data });
-      if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
-      return result.data;
-    },
+    rpc: bookingRpc,
   }) : undefined;
 const myfatoorahToken = Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '';
 const myfatoorah = shopPaymentPolicy && myfatoorahToken ? myfatoorahBooking({
@@ -66,7 +68,7 @@ const web = createCustomerBookingHandler({
   phone,
   shopPaymentPolicy,
   paymentPilot: pilot,
-  websitePaymentPilot: pilot && myfatoorah ? bookingProviderRouter(pilot, myfatoorah) : undefined,
+  websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data)) : undefined,
   checkoutPolicy: async () => {
     const result = await admin.rpc('customer_checkout_policy');
     if (result.error || !['standard', 'email_only'].includes(result.data)) throw Error('Checkout policy unavailable');
@@ -209,4 +211,5 @@ const web = createCustomerBookingHandler({
     return ['book', 'book-at-shop'].includes(action) ? { ...result.data, shareUrl: await bookingShareUrl(result.data.id) } : result.data;
   },
 });
-Deno.serve(req => pilot ? pilot.background(req, web) : web(req));
+const background = bookingBackground({ myfatoorah, legacy: pilot ? req => pilot.background(req, web) : undefined, web });
+Deno.serve(background);
