@@ -115,14 +115,17 @@ begin
    update upayments_test.booking_attempts set refund_state='review' where id=p_id;
    return 'false'::jsonb;
   end if;
-  -- Take the same receipt lock as manual refund recording before deciding.
-  -- Any refund already recorded on the receipt (partial or full) means the
-  -- money may already be back with the customer, so no MyFatoorah request is
-  -- sent and a person reviews it. Once this claim commits, the guard trigger
-  -- below refuses a manual refund until the automatic one is settled.
+  -- Take the same receipt lock as manual refund recording and reversals
+  -- before deciding. Any refund already recorded on the receipt (partial or
+  -- full), or a reversal of the original receipt, means the shop's share may
+  -- already be taken back, so no MyFatoorah request is sent and a person
+  -- reviews it. Once this claim commits, the guard trigger below refuses a
+  -- manual refund or reversal until the automatic refund is settled.
   if a.receipt_id is not null then
    perform 1 from private.settlement_receipts where id=a.receipt_id for update;
-   if not wallet_path and exists(select 1 from private.settlement_journals j where j.receipt_id=a.receipt_id and j.kind='refund') then
+   if not wallet_path and (exists(select 1 from private.settlement_journals j where j.receipt_id=a.receipt_id and j.kind='refund')
+     or exists(select 1 from private.settlement_journals x join private.settlement_journals j on j.id=x.reverses_id
+      where j.receipt_id=a.receipt_id and j.kind='receipt')) then
     update upayments_test.booking_attempts set refund_state='review' where id=p_id;
     return 'false'::jsonb;
    end if;
@@ -136,10 +139,11 @@ begin
  return result||jsonb_build_object('provider','myfatoorah');
 end $function$;
 
--- Manual refund recording (settlement_api.dispatch 'record-refund') locks the
--- receipt before inserting its journal, as claim-refund now does. While a
--- MyFatoorah refund is being requested or awaited, only that attempt's own
--- 'refunded' step may add a refund journal to the receipt.
+-- Manual refund recording and reversals (settlement_api.dispatch
+-- 'record-refund' and 'reverse-event') lock the receipt before inserting
+-- their journal, as claim-refund now does. While a MyFatoorah refund is being
+-- requested or awaited, nothing may be reversed on that receipt, and only the
+-- attempt's own 'refunded' step may add a refund journal to it.
 create or replace function private.myfatoorah_refund_guard()
  returns trigger
  language plpgsql
@@ -147,9 +151,9 @@ create or replace function private.myfatoorah_refund_guard()
  set search_path to ''
 as $function$
 begin
- if new.kind='refund' and exists(select 1 from upayments_test.booking_attempts a
-   where a.receipt_id=new.receipt_id and a.provider='myfatoorah'
-     and a.refund_state in ('requesting','pending') and new.created_by is distinct from a.id) then
+ if exists(select 1 from upayments_test.booking_attempts a
+   where a.receipt_id=new.receipt_id and a.provider='myfatoorah' and a.refund_state in ('requesting','pending')
+     and (new.kind='reversal' or new.created_by is distinct from a.id)) then
   raise exception 'SETTLEMENT_REFUND_IN_PROGRESS';
  end if;
  return new;
@@ -157,6 +161,6 @@ end $function$;
 revoke all on function private.myfatoorah_refund_guard() from public;
 drop trigger if exists myfatoorah_refund_guard on private.settlement_journals;
 create trigger myfatoorah_refund_guard before insert on private.settlement_journals
- for each row when (new.kind='refund') execute function private.myfatoorah_refund_guard();
+ for each row when (new.kind in ('refund','reversal')) execute function private.myfatoorah_refund_guard();
 notify pgrst,'reload schema';
 commit;
