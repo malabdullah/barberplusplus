@@ -1,4 +1,4 @@
--- UPayments scenarios adapted to MyFatoorah. All records are disposable and roll back.
+-- Booking payment scenarios on MyFatoorah. All records are disposable and roll back.
 begin;
 create temp table mf_booking_matrix_checks(scenario text);
 do $$
@@ -32,9 +32,9 @@ begin
  perform set_config('request.jwt.claims',owner_claims,true);
  perform public.manage_shop_publication(shop,'publish','draft');
  perform set_config('request.jwt.claims','{}',true);
- insert into upayments_test.booking_fixture values(shop,true);
+ insert into payments_test.booking_fixture values(shop,true);
  insert into myfatoorah_test.booking_shops values(shop,true);
- insert into upayments_test.shop_payment_methods values(shop,'both');
+ insert into payments_test.shop_payment_methods values(shop,'both');
  insert into private.settlement_rates(shop_id,rate_bps,created_by,reason) values(shop,500,manager,'Rollback-only MyFatoorah matrix');
  insert into private.settlement_agreements(shop_id,fee_bearer,created_by,reason) values(shop,'platform',manager,'Rollback-only MyFatoorah matrix');
  foreach scenario in array array['amount-tamper','duration-tamper','policy-tamper','wrong-shop','cash-only','online-only','gateway-disabled','guest-manual-online',
@@ -52,18 +52,18 @@ begin
    elsif scenario='duration-tamper' then changed:=changed||'{"expected_duration":"480"}';
    elsif scenario='policy-tamper' then changed:=changed||jsonb_build_object('booking_policy',jsonb_build_object('cancel_minutes',1,'reschedule_minutes',1));
    elsif scenario='wrong-shop' then changed:=changed||jsonb_build_object('branch_id',gen_random_uuid());
-   elsif scenario='cash-only' then update upayments_test.shop_payment_methods set method='at_shop' where shop_id=shop;
+   elsif scenario='cash-only' then update payments_test.shop_payment_methods set method='at_shop' where shop_id=shop;
    elsif scenario='gateway-disabled' then update myfatoorah_test.booking_shops set enabled=false where shop_id=shop;end if;
    begin perform public.myfatoorah_test_booking('start',booking,jsonb_build_object('booking',changed,'capability',capability));
    exception when others then denied:=sqlerrm in ('PRICE_CHANGED','BOOKING_POLICY_CHANGED','UPAYMENTS_NOT_AVAILABLE','SHOP_PAYMENT_CHANGED');end;
-   assert denied;assert not exists(select 1 from upayments_test.booking_attempts where id=booking);
+   assert denied;assert not exists(select 1 from payments_test.booking_attempts where id=booking);
   elsif scenario='online-only' then
-   update upayments_test.shop_payment_methods set method='online' where shop_id=shop;
-   begin perform public.upayments_test_booking('book-at-shop',booking,data);exception when others then denied:=sqlerrm='SHOP_PAYMENT_CHANGED';end;
+   update payments_test.shop_payment_methods set method='online' where shop_id=shop;
+   begin perform public.test_shop_booking('book-at-shop',booking,data);exception when others then denied:=sqlerrm='SHOP_PAYMENT_CHANGED';end;
    assert denied;
   elsif scenario='guest-manual-online' then
    update public.barbers set auto_confirm_bookings=false where id=worker;
-   update upayments_test.shop_payment_methods set method='online' where shop_id=shop;
+   update payments_test.shop_payment_methods set method='online' where shop_id=shop;
    begin perform public.myfatoorah_test_booking('request-approval',booking,jsonb_build_object('booking',data));
    exception when others then denied:=sqlerrm='WALLET_FORBIDDEN';end;
    assert denied;assert not exists(select 1 from public.bookings where id=booking);
@@ -90,7 +90,7 @@ begin
      perform set_config('request.jwt.claims',owner_claims,true);
      perform public.manage_shop_publication(shop,'pause','published');
      perform set_config('request.jwt.claims','{}',true);
-    elsif scenario='late-capture' then update upayments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=booking;end if;
+    elsif scenario='late-capture' then update payments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=booking;end if;
     result:=public.myfatoorah_test_booking('capture',booking,jsonb_build_object('sessionId','123456781','paymentId','12345678901','externalIdentifier',booking,'currency','KWD','totalFils',5000));
     if scenario in ('prior-partial-refund','prior-full-refund','receipt-reversed','manual-during-refund') then
      -- Manual refund recording and the automatic MyFatoorah refund must never both run.
@@ -104,7 +104,7 @@ begin
        'eventId',(select id from private.settlement_journals where receipt_id=receipt and kind='receipt'),'reason','Reversed by hand'),true);
       perform set_config('request.jwt.claims','{}',true);
       assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb;
-      assert (select refund_state='review' from upayments_test.booking_attempts where id=booking);
+      assert (select refund_state='review' from payments_test.booking_attempts where id=booking);
       assert not exists(select 1 from private.settlement_journals where receipt_id=receipt and kind='refund');
      elsif scenario<>'manual-during-refund' then
       -- A refund an admin already recorded by hand (part or all of it).
@@ -112,7 +112,7 @@ begin
        'amountFils',case when scenario='prior-partial-refund' then 2000 else 5000 end,'reference','manual-'||scenario,'reason','Refunded by hand','occurredAt',clock_timestamp()),true);
       perform set_config('request.jwt.claims','{}',true);
       assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb;
-      assert (select refund_state='review' from upayments_test.booking_attempts where id=booking);
+      assert (select refund_state='review' from payments_test.booking_attempts where id=booking);
       assert (select count(*)=1 from private.settlement_journals where receipt_id=receipt and kind='refund');
      else
       perform set_config('request.jwt.claims','{}',true);
@@ -131,34 +131,32 @@ begin
        perform set_config('request.jwt.claims','{}',true);
       end loop;
       perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9001"}');
-      assert (select refund_state='refunded' from upayments_test.booking_attempts where id=booking);
+      assert (select refund_state='refunded' from payments_test.booking_attempts where id=booking);
       assert (select count(*)=1 and sum(amount_fils)=5000 from private.settlement_journals where receipt_id=receipt and kind='refund');
       assert not exists(select 1 from private.settlement_journals where receipt_id=receipt and kind='reversal');
      end if;
     elsif scenario='paid-cancellation' then
      assert result->>'state'='paid';
      update public.bookings set status='cancelled' where id=booking;
-     update upayments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
-     select decrypted_secret into secret from vault.decrypted_secrets where name='upayments_test_booking_sweep';
+     update payments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
+     select decrypted_secret into secret from vault.decrypted_secrets where name='booking_payments_sweep';
      ids:=public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
      assert ids?booking::text;
      result:=public.myfatoorah_test_booking('inquire',booking,'{}');
      assert (result->>'refundDue')::boolean and result->>'paymentId'='12345678901' and result->>'refundState' is null;
-     ids:=public.upayments_test_booking('sweep',null,jsonb_build_object('secret',secret));
-     assert not (ids?booking::text);
-     denied:=false;begin perform public.upayments_test_booking('claim-refund',booking,'{}');
+     denied:=false;begin perform public.test_shop_booking('claim-refund',booking,'{}');
      exception when others then denied:=sqlerrm='UPAYMENTS_NOT_AVAILABLE';end;assert denied;
      denied:=false;begin perform public.myfatoorah_test_booking('refund-pending',booking,'{"refundOrderId":"bad id!"}');
      exception when others then denied:=sqlerrm='UPAYMENTS_PROVIDER_MISMATCH';end;assert denied;
      assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='true'::jsonb;
      assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb;
      perform public.myfatoorah_test_booking('refund-pending',booking,'{"refundOrderId":"9001"}');
-     assert (select refund_state='pending' and refund_order_id='9001' from upayments_test.booking_attempts where id=booking);
+     assert (select refund_state='pending' and refund_order_id='9001' from payments_test.booking_attempts where id=booking);
      perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9002"}');
-     assert (select refund_state='pending' from upayments_test.booking_attempts where id=booking);
+     assert (select refund_state='pending' from payments_test.booking_attempts where id=booking);
      perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9001"}');
      perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9001"}');
-     assert (select refund_state='refunded' from upayments_test.booking_attempts where id=booking);
+     assert (select refund_state='refunded' from payments_test.booking_attempts where id=booking);
      assert (select count(*)=1 and sum(j.amount_fils)=5000 from private.settlement_journals j join private.settlement_receipts r on r.id=j.receipt_id where r.booking_id=booking and j.kind='refund');
      ids:=public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
      assert not (ids?booking::text);
@@ -167,14 +165,14 @@ begin
      assert not exists(select 1 from public.bookings where id=booking);
      assert not exists(select 1 from private.settlement_receipts where booking_id=booking);
      -- The unconfirmed payment is returned to the customer automatically.
-     update upayments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
-     select decrypted_secret into secret from vault.decrypted_secrets where name='upayments_test_booking_sweep';
+     update payments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
+     select decrypted_secret into secret from vault.decrypted_secrets where name='booking_payments_sweep';
      assert public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret))?booking::text;
      assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='true'::jsonb;
      -- An unanswered refund request is never repeated: it moves to review.
-     update upayments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
+     update payments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
      perform public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
-     assert (select refund_state='review' from upayments_test.booking_attempts where id=booking);
+     assert (select refund_state='review' from payments_test.booking_attempts where id=booking);
      assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb;
     end if;
    end if;

@@ -84,21 +84,21 @@
   .manager-billing .subscription-summary-dates dd { text-align: end; }
 }
 
-.upayments-actions {
+.payment-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm, 0.75rem);
 }
 
-.upayments-receipt {
+.payment-receipt {
   overflow-wrap: anywhere;
 }
 
-.upayments-capacity-heading {
+.payment-capacity-heading {
   margin-block-start: 16px;
   border-block-start: 1px solid var(--billing-border);
   padding-block-start: 14px;
 }
 
-.upayments-capacity-heading h3 { font-size: 1rem; margin: 0; }
-.upayments-capacity-heading p { margin: 4px 0 12px; color: var(--billing-muted); }
+.payment-capacity-heading h3 { font-size: 1rem; margin: 0; }
+.payment-capacity-heading p { margin: 4px 0 12px; color: var(--billing-muted); }

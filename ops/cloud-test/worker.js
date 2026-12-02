@@ -8,7 +8,7 @@ const installAssets = new Map([
   ['/icon-512.png', 'image/png'],
   ['/site.webmanifest', 'application/manifest+json'],
 ]);
-const functions = new Set(['admin-accounts', 'customer-account-deletion', 'staff-reports', 'account-tools', 'admin-push', 'customer-announcements', 'booking-share', 'customer-auth', 'customer-booking', 'admin-password-reset', 'auth-rate-limiter', 'invite-barber', 'get-kuwait-governorates', 'cloud-test-inbox', 'myfatoorah-subscription', 'upayments-subscription', 'b-wallet']);
+const functions = new Set(['admin-accounts', 'customer-account-deletion', 'staff-reports', 'account-tools', 'admin-push', 'customer-announcements', 'booking-share', 'customer-auth', 'customer-booking', 'admin-password-reset', 'auth-rate-limiter', 'invite-barber', 'get-kuwait-governorates', 'cloud-test-inbox', 'myfatoorah-subscription', 'b-wallet']);
 
 async function digest(value) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
@@ -63,7 +63,7 @@ export default {
     const bookingReturn = ['/book', '/customer/wallet'].includes(url.pathname) && ['GET', 'HEAD'].includes(request.method)
       && /^return(?:[?]|$)/.test(url.searchParams.get('payment') || '');
     if (bookingReturn && url.search !== '?payment=return') {
-      // UPayments appends its own query, even when the configured return URL
+      // The payment gateway appends its own query, even when the configured return URL
       // already has one. Browser storage and the server verify the payment.
       response = new Response(null, {status:303,headers:{Location:`${env.APP_URL}${url.pathname}?payment=return`}});
     } else if (url.pathname.startsWith('/test-api/') || url.pathname === '/test-inbox') {

@@ -121,7 +121,7 @@ Deno.test('a closed unpaid invoice fails the top-up; an open one and pre-switch 
   };
   assert.deepEqual((await run({}, { invoice: { Status: 'EXPIRED' }, transactions: [] })).actions, ['due-ids', 'reconcile', 'fail', 'delay']);
   assert.deepEqual((await run({}, { invoice: { Status: 'PENDING' }, transactions: [{ PaymentId: payment, Status: 'FAILED' }] })).actions, ['due-ids', 'reconcile', 'delay']);
-  const legacy = await run({ provider: 'upayments', sessionId: 'legacy_session_token' }, {});
+  const legacy = await run({ provider: 'retired-provider', sessionId: 'legacy_session_token' }, {});
   assert.deepEqual(legacy.actions, ['due-ids', 'reconcile', 'delay']); assert.equal(legacy.lookups, 0);
 });
 

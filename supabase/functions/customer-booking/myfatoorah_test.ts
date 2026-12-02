@@ -144,7 +144,6 @@ Deno.test('booking sweep runs the MyFatoorah check on its own and keeps other pa
   const secret = 'a'.repeat(64); const order: string[] = [];
   const sweep = (path = bookingSweepPath, headers: Record<string, string> = { 'x-booking-sweep': secret }, method = 'POST') =>
     new Request('https://example.test/functions/v1' + path, { method, headers });
-  const ok = () => Promise.resolve(new Response(null, { status: 204 }));
   const web = () => { order.push('web'); return Promise.resolve(new Response('web')); };
   const mf = { sweep: (value: string) => { assert.equal(value, secret); order.push('myfatoorah'); return Promise.resolve(); } };
   const onlyMf = bookingBackground({ myfatoorah: mf, web });
@@ -152,33 +151,34 @@ Deno.test('booking sweep runs the MyFatoorah check on its own and keeps other pa
   assert.equal((await onlyMf(sweep(bookingSweepPath, {}))).status, 401);
   assert.equal((await onlyMf(sweep(bookingSweepPath, { 'x-booking-sweep': secret }, 'GET'))).status, 405);
   assert.equal(await (await onlyMf(sweep('/customer-booking'))).text(), 'web');
-  const both = bookingBackground({ myfatoorah: mf, legacy: () => { order.push('legacy'); return ok(); }, web });
-  assert.equal((await both(sweep())).status, 204);
-  assert.deepEqual(order, ['myfatoorah', 'web', 'myfatoorah', 'legacy']);
-  const failing = bookingBackground({ myfatoorah: { sweep: () => Promise.reject(Error('P0001 UPAYMENTS_FORBIDDEN')) }, legacy: ok, web });
+  assert.deepEqual(order, ['myfatoorah', 'web']);
+  const failing = bookingBackground({ myfatoorah: { sweep: () => Promise.reject(Error('P0001 UPAYMENTS_FORBIDDEN')) }, web });
   assert.equal((await failing(sweep())).status, 403);
+  const down = bookingBackground({ myfatoorah: { sweep: () => Promise.reject(Error('timeout')) }, web });
+  assert.equal((await down(sweep())).status, 503);
+  assert.equal(await (await onlyMf(sweep('/customer-booking/old/sweep'))).text(), 'web');
   assert.equal((await bookingBackground({ web })(sweep())).status, 404);
 });
-Deno.test('UPayments parity: cancelled bank transaction remains retryable on its pending MyFatoorah invoice', async () => {
+Deno.test('Gateway parity: cancelled bank transaction remains retryable on its pending MyFatoorah invoice', async () => {
   const f=fixture({cancelled:true});await f.adapter.start({id},capability);
   const result=await f.adapter.check(capability);
   assert.equal(result.state,'pending');assert.equal(result.retryableFailure,true);assert.equal(f.captures,0);
 });
-Deno.test('UPayments parity: simultaneous starts issue one invoice', async () => {
+Deno.test('Gateway parity: simultaneous starts issue one invoice', async () => {
   const f=fixture();await Promise.all([f.adapter.start({id},capability),f.adapter.start({id},capability)]);
   assert.equal(f.calls.filter(c=>c.options?.method==='POST').length,1);
 });
-Deno.test('UPayments parity: uncertain create is not repeated after a lost connection', async () => {
+Deno.test('Gateway parity: uncertain create is not repeated after a lost connection', async () => {
   const f=fixture({transport:async(_url,options,response)=>{if(options?.method==='POST')throw Error('simulated network interruption');return response;}});
   await assert.rejects(()=>f.adapter.start({id},capability));
   await f.adapter.start({id},capability);
   assert.equal(f.calls.filter(c=>c.options?.method==='POST').length,1);assert.equal(f.captures,0);
 });
-Deno.test('UPayments parity: explicit creation rejection never confirms a booking', async () => {
+Deno.test('Gateway parity: explicit creation rejection never confirms a booking', async () => {
   const f=fixture({transport:async(_url,options,response)=>options?.method==='POST'?Response.json({IsSuccess:false},{status:422}):response});
   assert.equal((await f.adapter.start({id},capability)).state,'failed');assert.equal(f.captures,0);
 });
-for(const mode of ['http-error','network','invalid-json'] as const) Deno.test('UPayments parity: inquiry '+mode+' cannot capture or create another invoice', async()=>{
+for(const mode of ['http-error','network','invalid-json'] as const) Deno.test('Gateway parity: inquiry '+mode+' cannot capture or create another invoice', async()=>{
   const f=fixture({transport:async(_url,options,response)=>{
     if(options?.method==='POST')return response;
     if(mode==='network')throw Error('simulated timeout');
@@ -191,16 +191,16 @@ for(const status of ['INPROGRESS','AUTHORIZE','CANCELED']) Deno.test('MyFatoorah
   const f=fixture({invoice:{Invoice:{Id:invoice,ExternalIdentifier:id,Status:'PENDING'},Transactions:[{PaymentId:payment,Status:status}]}});
   await f.adapter.start({id},capability);assert.equal((await f.adapter.check(capability)).state,'pending');assert.equal(f.captures,0);
 });
-Deno.test('UPayments parity: a successful retry among failed transactions confirms once',async()=>{
+Deno.test('Gateway parity: a successful retry among failed transactions confirms once',async()=>{
   const f=fixture({invoice:{Transactions:[{PaymentId:'123',Status:'FAILED'},{PaymentId:payment,Status:'SUCCESS'},{PaymentId:'456',Status:'CANCELED'}]}});
   await f.adapter.start({id},capability);assert.equal((await f.adapter.check(capability)).state,'paid');assert.equal(f.captures,1);
 });
-Deno.test('UPayments parity: provider link expires inside the booking hold and respects Arabic',async()=>{
+Deno.test('Gateway parity: provider link expires inside the booking hold and respects Arabic',async()=>{
   const f=fixture();const started=await f.adapter.start({id,language:'ar'},capability);
   const body=JSON.parse(f.calls.find(c=>c.options?.method==='POST').options.body);
   assert.equal(body.Language,'AR');assert(Date.parse(body.PaymentExpiry)<Date.parse(started.holdUntil));
 });
-Deno.test('UPayments parity: sweep recovers without a browser return and defers failures',async()=>{
+Deno.test('Gateway parity: sweep recovers without a browser return and defers failures',async()=>{
   const calls:string[]=[];let inquiries=0;
   const adapter=myfatoorahBooking({token:'test-only',rpc:async action=>{
     calls.push(action);

@@ -148,28 +148,20 @@ export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahB
   };
 }
 
-// The minute cron still calls the original sweep path until the Test database
-// cleanup renames it. The MyFatoorah check runs here on its own; the legacy
-// native adapter, while it exists, only sweeps its own attempts afterwards.
-export const bookingSweepPath = '/customer-booking/upayments/sweep';
+// The database sweep job calls this path; MyFatoorah is the only provider.
+export const bookingSweepPath = '/customer-booking/payments/sweep';
 export function bookingBackground(deps: {
   myfatoorah?: { sweep: (secret: string) => Promise<void> };
-  legacy?: (req: Request) => Promise<Response>;
   web: (req: Request) => Promise<Response>;
 }) {
   return async (req: Request) => {
-    if (!new URL(req.url).pathname.endsWith(bookingSweepPath)) return deps.legacy ? deps.legacy(req) : deps.web(req);
+    if (!new URL(req.url).pathname.endsWith(bookingSweepPath)) return deps.web(req);
     if (req.method !== 'POST') return new Response(null, { status: 405 });
     const secret = req.headers.get('x-booking-sweep') || '';
     if (!/^[a-f0-9]{64}$/.test(secret)) return new Response(null, { status: 401 });
-    if (!deps.myfatoorah && !deps.legacy) return new Response(null, { status: 404 });
-    let status = 204;
-    if (deps.myfatoorah) {
-      try { await deps.myfatoorah.sweep(secret); }
-      catch (error) { status = error instanceof Error && error.message.includes('FORBIDDEN') ? 403 : 503; }
-    }
-    // Each provider's attempts are checked independently of the other's outcome.
-    const legacy = deps.legacy ? (await deps.legacy(req)).status : 204;
-    return new Response(null, { status: status !== 204 ? status : legacy });
+    if (!deps.myfatoorah) return new Response(null, { status: 404 });
+    try { await deps.myfatoorah.sweep(secret); }
+    catch (error) { return new Response(null, { status: error instanceof Error && error.message.includes('FORBIDDEN') ? 403 : 503 }); }
+    return new Response(null, { status: 204 });
   };
 }

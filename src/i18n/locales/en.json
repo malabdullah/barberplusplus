@@ -3923,10 +3923,10 @@
     "onlineUnavailable": "Online payment is unavailable for this time. Choose another time."
   },
   "bWallet": {
-    "splitChoice": "B-Wallet + UPayments",
+    "splitChoice": "B-Wallet + MyFatoorah",
     "walletAmount": "Amount from B-Wallet (KWD)",
     "walletOnly": "B-Wallet",
-    "split": "B-Wallet {{wallet}} + UPayments {{card}}",
+    "split": "B-Wallet {{wallet}} + MyFatoorah {{card}}",
     "holdExpired": "Payment expired. Please choose the time again.",
     "title": "B-Wallet",
     "back": "Back to my account",
@@ -3935,7 +3935,7 @@
     "expires": "{{amount}} expires {{date}}",
     "topup": "Top up B-Wallet",
     "amount": "Amount (KWD)",
-    "continue": "Continue to UPayments (Test)",
+    "continue": "Continue to MyFatoorah (Test)",
     "newExpiry_one": "New credits expire in {{count}} month.",
     "newExpiry_other": "New credits expire in {{count}} months.",
     "history": "Transaction history",
@@ -3999,7 +3999,7 @@
     "refundWallet": "The eligible refund will go to B-Wallet.",
     "refundDestination": "Refund destination",
     "refundGateway": "Original payment method",
-    "gatewayRefundTiming": "UPayments processes refunds to the original payment method. Eligibility and timing depend on the payment method and your bank.",
+    "gatewayRefundTiming": "MyFatoorah processes refunds to the original payment method. Eligibility and timing depend on the payment method and your bank.",
     "deletionPending": "Resolve your pending wallet payments, refunds, or paid bookings before deleting your account.",
     "deletionBalance": "Your B-Wallet balance is {{amount}}. You can use it first or clear it when you delete your account.",
     "deletionConsent": "I agree to clear the remaining {{amount}} from B-Wallet."

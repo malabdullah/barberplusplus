@@ -151,21 +151,21 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
         <div><dt>{label(capacityAttempt ? 'totalPlaces' : 'places')}</dt><dd>{attempt.quote.count}</dd></div>
         {state === 'paid' && <>
           <div><dt>{label('periodEnd')}</dt><dd><time dateTime={attempt.periodEnd}>{date(attempt.periodEnd)}</time></dd></div>
-          <div><dt>{label('receipt')}</dt><dd><bdi className="upayments-receipt">{attempt.invoiceId}</bdi></dd></div>
+          <div><dt>{label('receipt')}</dt><dd><bdi className="payment-receipt">{attempt.invoiceId}</bdi></dd></div>
         </>}
       </dl>}
       {state === 'paid' && capacityAttempt && termActive && <Link className="billing-text-button" to="/dashboard/barbers">
         {label('manageBarbers')}
       </Link>}
     </div>}
-    {['pending', 'creating'].includes(state) && <div className="upayments-actions">
+    {['pending', 'creating'].includes(state) && <div className="payment-actions">
       <button type="button" className="billing-secondary" disabled={busy} onClick={() => run('check')}>{label('check')}</button>
       {attempt.checkoutUrl && <button type="button" className="billing-secondary" disabled={busy}
         onClick={() => { try { openCheckout(attempt.checkoutUrl); } catch { setError('MYFATOORAH_UNAVAILABLE'); } }}>
         {label('resume')}
       </button>}
     </div>}
-    {canQuote && termActive && <div className="upayments-capacity-heading">
+    {canQuote && termActive && <div className="payment-capacity-heading">
       <h3>{label('addPlaces')}</h3>
       <p>{label('placesInUse', { active: business.count, paid: paidPlaces })}</p>
     </div>}

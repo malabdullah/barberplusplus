@@ -19,7 +19,7 @@ begin
  data:=jsonb_build_object('branch_id',shop,'barber_id',worker,'service_ids',jsonb_build_array(service),
   'date',((now() at time zone 'Asia/Kuwait')::date+2)::text);
  quote:=public.myfatoorah_test_booking('slots',null,data);
- assert quote->>'confirmation_required'='true' and quote->>'approval_payment'='true' and quote->>'wallet_payment'='false';
+ assert quote->>'confirmation_required'='true' and quote->>'approval_payment'='true' and quote->>'wallet_payment'='true';
  data:=data||jsonb_build_object('id',booking,'time',quote->'slots'->>0,'expected_price',quote->>'price',
   'expected_duration',quote->>'duration','booking_policy',quote->'booking_policy','name','MyFatoorah approval QA',
   'email',member||'@example.test','account_user_id',member,'session_id',live,'country_code','+965','language','en');
@@ -27,7 +27,7 @@ begin
  result:=public.myfatoorah_test_booking('request-approval',booking,jsonb_build_object('booking',data));
  assert result->>'state'='approval_requested';
  assert (select status='pending' and online_payment_state='pending_approval' from public.bookings where id=booking);
- assert not exists(select 1 from upayments_test.booking_attempts where id=booking);
+ assert not exists(select 1 from payments_test.booking_attempts where id=booking);
  denied:=false;begin perform public.myfatoorah_test_booking('approval-checkout',booking,jsonb_build_object('capability',cap,'account_user_id',member,'session_id',live));
  exception when others then denied:=sqlerrm='WALLET_PAYMENT_WINDOW_CLOSED';end;assert denied;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',admin,'session_id',admin_session,'aal','aal2','role','authenticated')::text,true);
@@ -37,7 +37,7 @@ begin
  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
  result:=public.myfatoorah_test_booking('approval-checkout',booking,jsonb_build_object('capability',cap,'account_user_id',member,'session_id',live));
  assert result->>'state'='creating';
- assert (select provider='myfatoorah' and wallet_id is null and wallet_fils=0 from upayments_test.booking_attempts where id=booking);
+ assert (select provider='myfatoorah' and wallet_fils=0 from payments_test.booking_attempts where id=booking);
  perform public.myfatoorah_test_booking('claim-create',booking);
  perform public.myfatoorah_test_booking('attach',booking,jsonb_build_object('sessionId','12345678','checkoutUrl','https://demo.myfatoorah.com/KWT/ie/qa'));
  result:=public.myfatoorah_test_booking('capture',booking,jsonb_build_object('sessionId','12345678','paymentId','1234567890','externalIdentifier',booking,'currency','KWD','totalFils',amount));
@@ -52,20 +52,20 @@ begin
  perform public.myfatoorah_test_booking('start',late,jsonb_build_object('booking',data,'capability',gen_random_uuid()));
  perform public.myfatoorah_test_booking('claim-create',late);
  perform public.myfatoorah_test_booking('attach',late,jsonb_build_object('sessionId','12345679','checkoutUrl','https://demo.myfatoorah.com/KWT/ie/late'));
- update upayments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=late;
+ update payments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=late;
  result:=public.myfatoorah_test_booking('capture',late,jsonb_build_object('sessionId','12345679','paymentId','1234567891','externalIdentifier',late,'currency','KWD','totalFils',amount));
  assert result->>'state'='review' and result->>'refundState' is null;
  assert not exists(select 1 from public.bookings where id=late);
  assert not exists(select 1 from private.settlement_receipts where booking_id=late);
  foreach mode in array array['at_shop','online','both'] loop
   foreach automatic in array array[true,false] loop
-   update upayments_test.shop_payment_methods set method=mode where shop_id=shop;
+   update payments_test.shop_payment_methods set method=mode where shop_id=shop;
    update public.barbers set auto_confirm_bookings=automatic where id=worker;
    quote:=public.myfatoorah_test_booking('slots',null,data);
    assert (quote->>'pay_at_shop')::boolean=(mode<>'online');
    assert (quote->>'online_payment')::boolean=(automatic and mode<>'at_shop');
    assert (quote->>'approval_payment')::boolean=(mode<>'at_shop');
-   assert (quote->>'wallet_payment')::boolean=false;
+   assert (quote->>'wallet_payment')::boolean=(mode<>'at_shop');
   end loop;
  end loop;
  update public.services set price=0 where id=service;

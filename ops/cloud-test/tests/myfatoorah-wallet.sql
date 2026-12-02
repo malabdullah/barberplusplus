@@ -39,9 +39,9 @@ begin
  perform set_config('request.jwt.claims',owner_claims,true);
  perform public.manage_shop_publication(shop,'publish','draft');
  perform set_config('request.jwt.claims','{"role":"service_role"}',true);
- insert into upayments_test.booking_fixture values(shop,true);
+ insert into payments_test.booking_fixture values(shop,true);
  insert into myfatoorah_test.booking_shops values(shop,true);
- insert into upayments_test.shop_payment_methods values(shop,'both');
+ insert into payments_test.shop_payment_methods values(shop,'both');
  insert into private.settlement_rates(shop_id,rate_bps,created_by,reason) values(shop,500,manager,'Rollback-only MyFatoorah wallet');
  insert into private.settlement_agreements(shop_id,fee_bearer,created_by,reason) values(shop,'platform',manager,'Rollback-only MyFatoorah wallet');
  update private.b_wallet_settings set enabled=true,accept_new_payments=true;
@@ -69,7 +69,7 @@ begin
    'expected_duration',quoted->>'duration','booking_policy',quoted->'booking_policy');
   attempt:=public.myfatoorah_test_booking('start',booking,jsonb_build_object('booking',basket,'capability',cap,'wallet_fils',tender));
   perform pg_temp.check(attempt->>'provider'='myfatoorah' and attempt->>'state'='creating'
-   and (select provider='myfatoorah' and wallet_fils=tender and wallet_id=wallet from upayments_test.booking_attempts where id=booking),'MyFatoorah attempt keeps the wallet part for '||scenario);
+   and (select provider='myfatoorah' and wallet_fils=tender and wallet_id=wallet from payments_test.booking_attempts where id=booking),'MyFatoorah attempt keeps the wallet part for '||scenario);
   attempt:=public.myfatoorah_test_booking('inquire',booking,'{}');
   perform pg_temp.check((attempt->>'externalFils')::bigint=amount-tender,'card part only for '||scenario);
   if scenario='wallet-only' then
@@ -79,7 +79,7 @@ begin
    perform pg_temp.check(public.myfatoorah_test_booking('claim-create',booking)='true'::jsonb,'invoice claimed for '||scenario);
    invoice:=(100000000+floor(random()*800000000))::bigint::text;pid:=(7000000000+floor(random()*999999999))::bigint::text;
    perform public.myfatoorah_test_booking('attach',booking,jsonb_build_object('sessionId',invoice,'checkoutUrl','https://demo.myfatoorah.com/KWT/ie/wallet'));
-   if scenario='late-capture' then update upayments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=booking; end if;
+   if scenario='late-capture' then update payments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=booking; end if;
    begin
     perform public.myfatoorah_test_booking('capture',booking,jsonb_build_object('sessionId',invoice,'paymentId',pid,'externalIdentifier',booking,'currency','KWD','totalFils',amount));
     raise exception 'full amount accepted';
@@ -104,7 +104,7 @@ begin
   perform pg_temp.check(public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb,'wallet refund needs no MyFatoorah request for '||scenario);
   perform public.myfatoorah_test_booking('claim-refund',booking,'{}');
   perform pg_temp.check((private.b_wallet_summary(wallet,now(),null)->>'balanceFils')::bigint-before_refund=amount,'full refund credited to the wallet exactly once for '||scenario);
-  perform pg_temp.check((select refund_state='refunded' from upayments_test.booking_attempts where id=booking),'refund final for '||scenario);
+  perform pg_temp.check((select refund_state='refunded' from payments_test.booking_attempts where id=booking),'refund final for '||scenario);
  end loop;
 end
 $test$;

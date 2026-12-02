@@ -5,7 +5,6 @@ import { createCustomerBookingHandler } from './handler.ts';
 import { confirmGooglePhone, startGoogleTestPhone } from './google-phone.ts';
 import { bookingMonth } from './statistics.ts';
 import { bookingRPC, recoveredServiceNames } from './native-compatibility.ts';
-import { bookingPaymentPilot } from './upayments.ts';
 import { pilotProject, pilotSite } from './payment-site.ts';
 import { bookingBackground, myfatoorahBooking, websiteBookingPayments } from './myfatoorah.ts';
 
@@ -35,19 +34,12 @@ type RecoveryRow = {
   branches: { name: string; name_ar: string | null; address: string | null; location_url: string | null };
   barbers: { name: string; name_ar: string | null };
 };
-const sandboxToken = Deno.env.get('UPAYMENTS_SANDBOX_TOKEN') || '';
-const sandboxSecret = Deno.env.get('UPAYMENTS_SANDBOX_HMAC') || '';
 const shopPaymentPolicy = cloudTest && Deno.env.get('SUPABASE_URL') === pilotProject && Deno.env.get('APP_URL') === pilotSite;
 const bookingRpc = async (action: string, id: string | null, data: Record<string, unknown>) => {
-  const result = await admin.rpc('upayments_test_booking', { p_action: action, p_id: id, p_data: data });
+  const result = await admin.rpc('test_shop_booking', { p_action: action, p_id: id, p_data: data });
   if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
   return result.data;
 };
-// Legacy: only the native Test apps still pay through UPayments (see upayments.ts).
-const pilot = shopPaymentPolicy && sandboxToken && sandboxSecret ? bookingPaymentPilot({
-    token: sandboxToken, secret: sandboxSecret,
-    rpc: bookingRpc,
-  }) : undefined;
 const myfatoorahToken = Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '';
 const myfatoorah = shopPaymentPolicy && myfatoorahToken ? myfatoorahBooking({
   token: myfatoorahToken,
@@ -67,7 +59,6 @@ const web = createCustomerBookingHandler({
   secret,
   phone,
   shopPaymentPolicy,
-  paymentPilot: pilot,
   websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data)) : undefined,
   checkoutPolicy: async () => {
     const result = await admin.rpc('customer_checkout_policy');
@@ -203,7 +194,7 @@ const web = createCustomerBookingHandler({
   },
   booking: async (action, data) => {
     const shopPayment = ['book-at-shop', 'shop-payment-slots'].includes(action);
-    const result = await admin.rpc(shopPayment ? 'upayments_test_booking' : bookingRPC(action), {
+    const result = await admin.rpc(shopPayment ? 'test_shop_booking' : bookingRPC(action), {
       p_action: action === 'shop-payment-slots' ? 'slots' : action,
       p_data: data, ...(shopPayment ? { p_id: data.id ?? null } : {}),
     });
@@ -211,5 +202,5 @@ const web = createCustomerBookingHandler({
     return ['book', 'book-at-shop'].includes(action) ? { ...result.data, shareUrl: await bookingShareUrl(result.data.id) } : result.data;
   },
 });
-const background = bookingBackground({ myfatoorah, legacy: pilot ? req => pilot.background(req, web) : undefined, web });
+const background = bookingBackground({ myfatoorah, web });
 Deno.serve(background);

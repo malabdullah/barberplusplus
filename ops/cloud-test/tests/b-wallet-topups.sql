@@ -1,4 +1,4 @@
--- Simulated provider facts only. This test does not call UPayments.
+-- Simulated provider facts only. This test does not call MyFatoorah.
 begin;
 do $test$
 declare
@@ -24,7 +24,7 @@ begin
     raise exception 'Another customer could read the top-up';
   end if;
   result := public.b_wallet_topup_service('attach',topup,
-    jsonb_build_object('session_id','qa_'||topup,'checkout_url','https://sandbox.upayments.com'));
+    jsonb_build_object('session_id','qa_'||topup,'checkout_url','https://demo.myfatoorah.com/KWT/ie/qa'));
   if result->>'linkExpired' is distinct from 'false' or result->>'checkoutUrl' is null then
     raise exception 'Fresh link hidden';
   end if;

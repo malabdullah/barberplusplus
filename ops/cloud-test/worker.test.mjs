@@ -116,7 +116,7 @@ test('Apple reconnection document headers match the bounded production exception
   }
 });
 
-test('UPayments returns discard gateway parameters and preserve the gated booking route', async () => {
+test('Payment returns discard gateway parameters and preserve the gated booking route', async () => {
   for (const query of [
     '?payment=return?payment_id=synthetic&result=CAPTURED',
     '?payment=return&result=NOT+CAPTURED&redirect=https://other.example.com',

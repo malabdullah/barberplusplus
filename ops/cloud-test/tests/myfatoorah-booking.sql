@@ -11,14 +11,13 @@ begin
   'date',((now() at time zone 'Asia/Kuwait')::date+1)::text);
  quote:=public.myfatoorah_test_booking('slots',null,data);
  assert quote->>'payment_provider'='myfatoorah' and (quote->>'online_payment')::boolean;
- assert not (quote->>'wallet_payment')::boolean;
  assert jsonb_array_length(quote->'slots')>0;
- assert not (public.upayments_test_booking('slots',null,data)->>'online_payment')::boolean;
+ assert not (public.test_shop_booking('slots',null,data)->>'online_payment')::boolean;
  data:=data||jsonb_build_object('id',id,'time',quote->'slots'->>0,'expected_price',quote->>'price',
   'expected_duration',quote->>'duration','booking_policy',quote->'booking_policy','name','MyFatoorah Booking QA',
   'email','myf-booking-'||id||'@example.test','guest_contact','email','country_code','+965','language','en');
  amount:=((quote->>'price')::numeric*1000)::bigint;
- denied:=false;begin perform public.upayments_test_booking('start',id,jsonb_build_object('booking',data,'capability',cap));
+ denied:=false;begin perform public.test_shop_booking('start',id,jsonb_build_object('booking',data,'capability',cap));
  exception when others then denied:=sqlerrm='UPAYMENTS_NOT_AVAILABLE';end;assert denied;
  result:=public.myfatoorah_test_booking('start',id,jsonb_build_object('booking',data,'capability',cap));
  assert result->>'state'='creating' and result->>'provider'='myfatoorah';
@@ -39,7 +38,7 @@ begin
   'externalIdentifier',id,'currency','KWD','totalFils',amount-1));
  exception when others then denied:=sqlerrm='UPAYMENTS_PROVIDER_MISMATCH';end;assert denied;
  assert not exists(select 1 from public.bookings b where b.id=qa.id);
- denied:=false;begin perform public.upayments_test_booking('capture',id,'{}');
+ denied:=false;begin perform public.test_shop_booking('capture',id,'{}');
  exception when others then denied:=sqlerrm='UPAYMENTS_NOT_AVAILABLE';end;assert denied;
  result:=public.myfatoorah_test_booking('capture',id,jsonb_build_object('sessionId','1234567','paymentId','123456789',
   'externalIdentifier',id,'currency','KWD','totalFils',amount));
