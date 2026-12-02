@@ -5,11 +5,13 @@ begin;
 -- Before: a cancelled paid booking or a late capture was parked in manual
 -- refund review, and the MyFatoorah check depended on the UPayments sweeper
 -- to expire holds and close unanswered refund requests.
--- After: the MyFatoorah sweep returns those attempts for an automatic refund
--- through the existing provider-neutral refund state machine
--- (claim-refund -> requesting -> pending -> refunded, review on any doubt),
--- and expires its own holds. A refund request is never repeated: an
--- unanswered request moves to review after three minutes.
+-- After: the MyFatoorah sweep returns those attempts so the Function sends one
+-- MyFatoorah refund request, which MyFatoorah then carries out (owner,
+-- 2 Dec 2026). The existing provider-neutral steps record it
+-- (claim-refund -> requesting -> pending -> refunded, with the shop
+-- settlement reversed once); any doubt goes to review. A refund request is
+-- never repeated: an unanswered request moves to review after three minutes.
+-- The sweep also expires its own holds.
 -- Attempts already in refund review stay there for manual handling.
 create or replace function public.myfatoorah_test_booking(p_action text, p_id uuid default null::uuid, p_data jsonb default '{}'::jsonb)
  returns jsonb

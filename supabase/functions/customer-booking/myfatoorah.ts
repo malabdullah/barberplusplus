@@ -61,22 +61,15 @@ export function myfatoorahBooking(config: Config) {
       currency: 'KWD', totalFils: ref.totalFils });
     return false;
   }
-  // A refund is requested once. If the answer is lost or unclear, the attempt
-  // goes to manual review instead of being sent again (MyFatoorah documents no
-  // idempotency key for refunds, and repeating could pay the customer twice).
+  // A refund is requested once; MyFatoorah carries it out from there (owner,
+  // 2 Dec 2026), so an accepted request is recorded as refunded straight away.
+  // If the answer is lost or unclear the attempt goes to manual review instead
+  // of being sent again: MyFatoorah documents no idempotency key for refunds,
+  // and a second request could pay the customer twice.
   async function refund(id: string, ref: Data | null) {
     if (!ref) return;
     if (ref.refundState === 'pending' && ref.refundOrderId) {
-      const r = await request('GET', 'refunds/' + encodeURIComponent(ref.refundOrderId));
-      if (r.status !== 200 || r.body?.IsSuccess !== true) return;
-      const found = r.body.Data?.Refund;
-      if (String(found?.Id) !== ref.refundOrderId) return;
-      if (found.Status === 'Refunded') {
-        if (refundAmount(r.body.Data) !== ref.totalFils) return await call('refund-review', id);
-        return await call('refunded', id, { refundOrderId: ref.refundOrderId });
-      }
-      if (found.Status === 'Canceled') return await call('refund-review', id);
-      return;
+      return await call('refunded', id, { refundOrderId: ref.refundOrderId });
     }
     if (!ref.refundDue || await call('claim-refund', id) !== true) return;
     try {
@@ -90,7 +83,7 @@ export function myfatoorahBooking(config: Config) {
       if ([200, 201].includes(r.status) && r.body?.IsSuccess === true && /^[A-Za-z0-9_-]{1,64}$/.test(refundOrderId)
         && refundAmount(r.body.Data) === ref.totalFils) {
         await call('refund-pending', id, { refundOrderId });
-        if (created.Status === 'Refunded') await call('refunded', id, { refundOrderId });
+        await call('refunded', id, { refundOrderId });
         return;
       }
     } catch { /* Any doubt goes to review below; never a second request. */ }
