@@ -261,6 +261,18 @@ async function getFromDatabase(lang: string, includeAreas: boolean, governorateI
   });
 }
 
+async function staffCaller(req: Request, roles: string[]) {
+  const authorization = req.headers.get('authorization') || '';
+  if (!/^Bearer \S+$/i.test(authorization)) return false;
+  const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    global: {headers: {Authorization: authorization}},
+  });
+  const {data: {user}, error} = await caller.auth.getUser(authorization.replace(/^Bearer /i, ''));
+  if (error || !roles.includes(user?.app_metadata?.role)) return false;
+  const assurance = await caller.rpc('enforce_account_session');
+  return !assurance.error;
+}
+
 Deno.serve(withCloudTestGateway(async (req: Request) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
@@ -276,14 +288,7 @@ Deno.serve(withCloudTestGateway(async (req: Request) => {
 
     // POST with action=sync - sync data to database
     if (req.method === "POST" && action === "sync") {
-      const authorization = req.headers.get('authorization') || '';
-      const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-        global: {headers: {Authorization: authorization}},
-      });
-      const {data: {user}, error} = await caller.auth.getUser(authorization.replace(/^Bearer /i, ''));
-      if (error || !['admin', 'agent'].includes(user?.app_metadata?.role)) return new Response('Forbidden', {status:403});
-      const assurance = await caller.rpc('enforce_account_session');
-      if (assurance.error) return new Response('Forbidden', {status:403});
+      if (!await staffCaller(req, ['admin', 'agent'])) return new Response('Forbidden', {status:403});
       const result = await syncToDatabase();
       return new Response(
         JSON.stringify({
@@ -297,6 +302,10 @@ Deno.serve(withCloudTestGateway(async (req: Request) => {
         }
       );
     }
+
+    // GET - the full reference list is for live staff only. Customer apps use
+    // customer-booking discovery-filters (places with a bookable shop).
+    if (!await staffCaller(req, ['admin', 'agent', 'manager', 'barber'])) return new Response('Forbidden', {status:403});
 
     // GET - fetch data from database (or static if empty)
     const lang = url.searchParams.get("lang") || "en";

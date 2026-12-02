@@ -334,6 +334,11 @@ begin
 end;
 $$;
 ALTER FUNCTION "public"."begin_admin_password_reset"("p_actor" "uuid", "p_target" "uuid") OWNER TO "postgres";
+CREATE OR REPLACE FUNCTION "public"."can_read_location_reference"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$ select private.live_staff_role() is not null; $$;
+ALTER FUNCTION "public"."can_read_location_reference"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."can_write_avatar_object"("object_name" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -3824,8 +3829,6 @@ CREATE POLICY "Managers view branch logs" ON "public"."logs" FOR SELECT TO "auth
 CREATE POLICY "Managers view managed branch logs" ON "public"."logs" FOR SELECT USING (("branch_id" IN ( SELECT "branches"."id"
    FROM "public"."branches"
   WHERE ("branches"."manager_id" = "auth"."uid"()))));
-CREATE POLICY "Public read access" ON "public"."areas" FOR SELECT USING (true);
-CREATE POLICY "Public read access" ON "public"."governorates" FOR SELECT USING (true);
 CREATE POLICY "Realtime requires a live account session" ON "public"."bookings" AS RESTRICTIVE FOR SELECT TO "authenticated" USING (( SELECT "public"."account_deletion_access_allowed"() AS "account_deletion_access_allowed"));
 CREATE POLICY "Realtime requires a live account session" ON "public"."notifications" AS RESTRICTIVE FOR SELECT TO "authenticated" USING (( SELECT "public"."account_deletion_access_allowed"() AS "account_deletion_access_allowed"));
 CREATE POLICY "Realtime requires a live account session" ON "public"."whatsapp_conversations" AS RESTRICTIVE FOR SELECT TO "authenticated" USING (( SELECT "public"."account_deletion_access_allowed"() AS "account_deletion_access_allowed"));
@@ -3840,6 +3843,8 @@ CREATE POLICY "Service role full access to customers" ON "public"."customers" TO
 CREATE POLICY "Service role full access to rate_limits" ON "public"."rate_limits" TO "authenticated", "anon" USING (false) WITH CHECK (false);
 CREATE POLICY "Service role full access to reminders" ON "public"."booking_reminders" TO "service_role" USING (true) WITH CHECK (true);
 CREATE POLICY "Service role full access to services" ON "public"."services" TO "service_role" USING (true) WITH CHECK (true);
+CREATE POLICY "Staff read location reference" ON "public"."areas" FOR SELECT TO "authenticated" USING (( SELECT "public"."can_read_location_reference"() AS "can_read_location_reference"));
+CREATE POLICY "Staff read location reference" ON "public"."governorates" FOR SELECT TO "authenticated" USING (( SELECT "public"."can_read_location_reference"() AS "can_read_location_reference"));
 CREATE POLICY "Users can delete own preferences" ON "public"."user_notification_preferences" FOR DELETE USING (("auth"."uid"() = "user_id"));
 CREATE POLICY "Users can insert own preferences" ON "public"."user_notification_preferences" FOR INSERT WITH CHECK (("auth"."uid"() = "user_id"));
 CREATE POLICY "Users can insert own settings" ON "public"."user_settings" FOR INSERT WITH CHECK (("auth"."uid"() = "user_id"));
@@ -3924,6 +3929,9 @@ GRANT ALL ON FUNCTION "public"."barber_availability"("p_action" "text", "p_data"
 GRANT ALL ON FUNCTION "public"."barber_availability"("p_action" "text", "p_data" "jsonb") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."begin_admin_password_reset"("p_actor" "uuid", "p_target" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."begin_admin_password_reset"("p_actor" "uuid", "p_target" "uuid") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."can_read_location_reference"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_read_location_reference"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_read_location_reference"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."can_write_avatar_object"("object_name" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."can_write_avatar_object"("object_name" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."can_write_avatar_object"("object_name" "text") TO "service_role";
