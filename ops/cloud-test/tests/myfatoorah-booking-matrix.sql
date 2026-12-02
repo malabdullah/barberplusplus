@@ -90,18 +90,44 @@ begin
     if scenario='paid-cancellation' then
      assert result->>'state'='paid';
      update public.bookings set status='cancelled' where id=booking;
+     update upayments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
      select decrypted_secret into secret from vault.decrypted_secrets where name='upayments_test_booking_sweep';
-     perform public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
-     assert (select refund_state='review' from upayments_test.booking_attempts where id=booking);
+     ids:=public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
+     assert ids?booking::text;
+     result:=public.myfatoorah_test_booking('inquire',booking,'{}');
+     assert (result->>'refundDue')::boolean and result->>'paymentId'='12345678901' and result->>'refundState' is null;
      ids:=public.upayments_test_booking('sweep',null,jsonb_build_object('secret',secret));
      assert not (ids?booking::text);
-     assert not exists(select 1 from private.settlement_journals j join private.settlement_receipts r on r.id=j.receipt_id where r.booking_id=booking and j.kind='refund');
      denied:=false;begin perform public.upayments_test_booking('claim-refund',booking,'{}');
      exception when others then denied:=sqlerrm='UPAYMENTS_NOT_AVAILABLE';end;assert denied;
+     denied:=false;begin perform public.myfatoorah_test_booking('refund-pending',booking,'{"refundOrderId":"bad id!"}');
+     exception when others then denied:=sqlerrm='UPAYMENTS_PROVIDER_MISMATCH';end;assert denied;
+     assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='true'::jsonb;
+     assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb;
+     perform public.myfatoorah_test_booking('refund-pending',booking,'{"refundOrderId":"9001"}');
+     assert (select refund_state='pending' and refund_order_id='9001' from upayments_test.booking_attempts where id=booking);
+     perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9002"}');
+     assert (select refund_state='pending' from upayments_test.booking_attempts where id=booking);
+     perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9001"}');
+     perform public.myfatoorah_test_booking('refunded',booking,'{"refundOrderId":"9001"}');
+     assert (select refund_state='refunded' from upayments_test.booking_attempts where id=booking);
+     assert (select count(*)=1 and sum(j.amount_fils)=5000 from private.settlement_journals j join private.settlement_receipts r on r.id=j.receipt_id where r.booking_id=booking and j.kind='refund');
+     ids:=public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
+     assert not (ids?booking::text);
     else
-     assert result->>'state'='review' and result->>'refundState'='review';
+     assert result->>'state'='review' and result->>'refundState' is null;
      assert not exists(select 1 from public.bookings where id=booking);
      assert not exists(select 1 from private.settlement_receipts where booking_id=booking);
+     -- The unconfirmed payment is returned to the customer automatically.
+     update upayments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
+     select decrypted_secret into secret from vault.decrypted_secrets where name='upayments_test_booking_sweep';
+     assert public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret))?booking::text;
+     assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='true'::jsonb;
+     -- An unanswered refund request is never repeated: it moves to review.
+     update upayments_test.booking_attempts set next_check=now()-interval '1 second' where id=booking;
+     perform public.myfatoorah_test_booking('sweep',null,jsonb_build_object('secret',secret));
+     assert (select refund_state='review' from upayments_test.booking_attempts where id=booking);
+     assert public.myfatoorah_test_booking('claim-refund',booking,'{}')='false'::jsonb;
     end if;
    end if;
   end if;

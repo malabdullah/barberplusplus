@@ -4,6 +4,7 @@ import { pilotSite } from './payment-site.ts';
 type Data = Record<string, any>;
 type Config = { token: string; rpc: (action: string, id: string | null, data: Data) => Promise<any>; fetcher?: typeof fetch };
 const api = 'https://apitest.myfatoorah.com/v3/';
+const refundAmount = (data: Data | undefined) => data?.Amount?.BaseCurrency === 'KWD' ? fils(data.Amount.ValueInBaseCurrency) : null;
 
 // This adapter never handles card details and never trusts the browser return.
 export function myfatoorahBooking(config: Config) {
@@ -34,8 +35,8 @@ export function myfatoorahBooking(config: Config) {
     }
     return await call('attach', attempt.id, { sessionId: String(r.body.Data.InvoiceId), checkoutUrl: checkoutUrl(r.body.Data.PaymentURL) });
   }
-  async function reconcile(id: string) {
-    const ref = await call('inquire', id);
+  async function reconcile(id: string, known?: Data) {
+    const ref = known ?? await call('inquire', id);
     if (!ref?.sessionId || !['pending', 'expired', 'failed'].includes(ref.state)) return false;
     const r = await request('GET', 'invoices/' + ref.sessionId);
     if (r.status === 200 && r.body?.IsSuccess === false && r.body.Message === 'No invoices match this InvoiceId') return false;
@@ -59,6 +60,41 @@ export function myfatoorahBooking(config: Config) {
     await call('capture', id, { sessionId: ref.sessionId, paymentId: payment, externalIdentifier: id,
       currency: 'KWD', totalFils: ref.totalFils });
     return false;
+  }
+  // A refund is requested once. If the answer is lost or unclear, the attempt
+  // goes to manual review instead of being sent again (MyFatoorah documents no
+  // idempotency key for refunds, and repeating could pay the customer twice).
+  async function refund(id: string, ref: Data | null) {
+    if (!ref) return;
+    if (ref.refundState === 'pending' && ref.refundOrderId) {
+      const r = await request('GET', 'refunds/' + encodeURIComponent(ref.refundOrderId));
+      if (r.status !== 200 || r.body?.IsSuccess !== true) return;
+      const found = r.body.Data?.Refund;
+      if (String(found?.Id) !== ref.refundOrderId) return;
+      if (found.Status === 'Refunded') {
+        if (refundAmount(r.body.Data) !== ref.totalFils) return await call('refund-review', id);
+        return await call('refunded', id, { refundOrderId: ref.refundOrderId });
+      }
+      if (found.Status === 'Canceled') return await call('refund-review', id);
+      return;
+    }
+    if (!ref.refundDue || await call('claim-refund', id) !== true) return;
+    try {
+      if (typeof ref.paymentId !== 'string' || !/^\d{1,100}$/.test(ref.paymentId)) throw Error('UPAYMENTS_PROVIDER_MISMATCH');
+      const r = await request('POST', 'refunds', {
+        PaymentId: ref.paymentId, Amount: ref.totalFils / 1000, ExternalIdentifier: id,
+        Comment: 'Barber++ Test booking refund',
+      });
+      const created = r.body?.Data?.Refund;
+      const refundOrderId = String(created?.Id ?? '');
+      if ([200, 201].includes(r.status) && r.body?.IsSuccess === true && /^[A-Za-z0-9_-]{1,64}$/.test(refundOrderId)
+        && refundAmount(r.body.Data) === ref.totalFils) {
+        await call('refund-pending', id, { refundOrderId });
+        if (created.Status === 'Refunded') await call('refunded', id, { refundOrderId });
+        return;
+      }
+    } catch { /* Any doubt goes to review below; never a second request. */ }
+    await call('refund-review', id);
   }
   return {
     route: (data: Data, id: string | null = null) => call('route', id, data),
@@ -84,7 +120,11 @@ export function myfatoorahBooking(config: Config) {
     async sweep(secret: string) {
       const ids: string[] = await call('sweep', null, { secret });
       await Promise.allSettled(ids.map(async id => {
-        try { await reconcile(id); } finally { await call('defer', id); }
+        try {
+          const ref = await call('inquire', id);
+          if (ref?.sessionId && ['pending', 'expired', 'failed'].includes(ref.state)) await reconcile(id, ref);
+          else await refund(id, ref);
+        } finally { await call('defer', id); }
       }));
     },
   };
@@ -95,7 +135,8 @@ export function myfatoorahBooking(config: Config) {
 // booking database call, and every online payment step is refused there.
 export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahBooking>, shopSlots: (data: Data) => Promise<unknown>) {
   return {
-    slots: async (data: Data) => await myfatoorah.route(data) ? myfatoorah.slots(data) : shopSlots(data),
+    slots: async (data: Data) => await myfatoorah.route(data) ? myfatoorah.slots(data)
+      : { ...await shopSlots(data) as Data, online_payment: false, wallet_payment: false, approval_payment: false },
     start: (data: Data, capability: string, wallet?: number) => myfatoorah.start(data, capability, wallet),
     check: (capability: string, identity: Data = {}) => myfatoorah.check(capability, identity),
     requestApproval: (data: Data) => myfatoorah.requestApproval(data),

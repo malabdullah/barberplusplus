@@ -54,7 +54,7 @@ begin
  perform public.myfatoorah_test_booking('attach',late,jsonb_build_object('sessionId','12345679','checkoutUrl','https://demo.myfatoorah.com/KWT/ie/late'));
  update upayments_test.booking_attempts set hold_until=now()-interval '1 minute' where id=late;
  result:=public.myfatoorah_test_booking('capture',late,jsonb_build_object('sessionId','12345679','paymentId','1234567891','externalIdentifier',late,'currency','KWD','totalFils',amount));
- assert result->>'state'='review' and result->>'refundState'='review';
+ assert result->>'state'='review' and result->>'refundState' is null;
  assert not exists(select 1 from public.bookings where id=late);
  assert not exists(select 1 from private.settlement_receipts where booking_id=late);
  foreach mode in array array['at_shop','online','both'] loop
@@ -72,5 +72,5 @@ begin
  quote:=public.myfatoorah_test_booking('slots',null,data);
  assert not (quote->>'online_payment')::boolean and not (quote->>'approval_payment')::boolean;
 end $$;
-select 'PASS: manual approval, payment-due email, confirmed paid state and late-capture review; all fixtures rolled back' as result;
+select 'PASS: manual approval, payment-due email, confirmed paid state and late-capture refund due; all fixtures rolled back' as result;
 rollback;

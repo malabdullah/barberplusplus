@@ -92,8 +92,8 @@ Deno.test('website payments use MyFatoorah only; unenrolled shops get shared at-
   const adapter: any = { route: () => Promise.resolve(enrolled), slots: () => Promise.resolve('myfatoorah'),
     start: () => { used.push('start'); return Promise.resolve('myfatoorah-start'); },
     check: () => { used.push('check'); return Promise.resolve(null); } };
-  const website = websiteBookingPayments(adapter, () => Promise.resolve('shop'));
-  assert.equal(await website.slots({}), 'shop'); enrolled = true;
+  const website = websiteBookingPayments(adapter, () => Promise.resolve({ slots: ['10:00'], pay_at_shop: true, online_payment: true, wallet_payment: true }));
+  assert.deepEqual(await website.slots({}), { slots: ['10:00'], pay_at_shop: true, online_payment: false, wallet_payment: false, approval_payment: false }); enrolled = true;
   assert.equal(await website.slots({}), 'myfatoorah');
   enrolled = false;
   assert.equal(await website.start({ id }, capability), 'myfatoorah-start');
@@ -169,4 +169,73 @@ Deno.test('UPayments parity: sweep recovers without a browser return and defers 
     return null;
   },fetcher:async()=>{inquiries++;throw Error('simulated provider timeout');}});
   await adapter.sweep('synthetic-only');assert.deepEqual(calls,['sweep','inquire','defer']);assert.equal(inquiries,1);
+});
+
+function refundFixture(options: { inquire?: Record<string, unknown>; create?: (body: any) => Response | Promise<Response>; status?: (id: string) => Response } = {}) {
+  const calls: any[] = []; const posts: any[] = []; let claims = 0;
+  let ref: Record<string, unknown> = { id, state: 'paid', totalFils: 5000, paymentId: payment, refundState: null, refundOrderId: null, refundDue: true, ...options.inquire };
+  const adapter = myfatoorahBooking({ token: 'test-only', rpc: async (action, _id, data) => {
+    calls.push({ action, data });
+    if (action === 'sweep') return [id];
+    if (action === 'inquire') return ref;
+    if (action === 'claim-refund') { claims++; if (ref.refundState !== null) return false; ref = { ...ref, refundState: 'requesting', refundDue: false }; return true; }
+    if (action === 'refund-pending') ref = { ...ref, refundState: 'pending', refundOrderId: data.refundOrderId };
+    if (action === 'refunded') ref = { ...ref, refundState: 'refunded' };
+    if (action === 'refund-review') ref = { ...ref, refundState: 'review' };
+    return ref;
+  }, fetcher: async (url, init) => {
+    assert.equal(new URL(String(url)).origin, 'https://apitest.myfatoorah.com');
+    if (init?.method === 'POST') { const body = JSON.parse(String(init.body)); posts.push(body); return options.create ? await options.create(body) : Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: 'Pending' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 5 } } }, { status: 201 }); }
+    return options.status ? options.status(String(url)) : Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: 'Pending' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 5 } } });
+  } });
+  return { adapter, calls, posts, get ref() { return ref; }, get claims() { return claims; } };
+}
+const sweepSecret = 'b'.repeat(64);
+Deno.test('a cancelled paid booking is refunded once through MyFatoorah for the exact amount', async () => {
+  const f = refundFixture();
+  await f.adapter.sweep(sweepSecret);
+  assert.deepEqual(f.posts, [{ PaymentId: payment, Amount: 5, ExternalIdentifier: id, Comment: 'Barber++ Test booking refund' }]);
+  assert.equal(f.ref.refundState, 'pending'); assert.equal(f.ref.refundOrderId, '9001');
+  await f.adapter.sweep(sweepSecret);
+  assert.equal(f.posts.length, 1);
+  assert.equal(f.ref.refundState, 'pending');
+  assert.ok(f.calls.filter(c => c.action === 'defer').length === 2);
+});
+Deno.test('a pending MyFatoorah refund completes only when MyFatoorah reports it refunded', async () => {
+  let status = 'Pending';
+  const f = refundFixture({ inquire: { refundState: 'pending', refundOrderId: '9001', refundDue: false },
+    status: url => { assert.ok(url.endsWith('/v3/refunds/9001')); return Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: status }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: '5.000' } } }); } });
+  await f.adapter.sweep(sweepSecret); assert.equal(f.ref.refundState, 'pending');
+  status = 'Refunded'; await f.adapter.sweep(sweepSecret); assert.equal(f.ref.refundState, 'refunded');
+  assert.equal(f.posts.length, 0);
+});
+Deno.test('a cancelled or mismatched MyFatoorah refund goes to review', async () => {
+  const cancelled = refundFixture({ inquire: { refundState: 'pending', refundOrderId: '9001', refundDue: false },
+    status: () => Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: 'Canceled' } } }) });
+  await cancelled.adapter.sweep(sweepSecret); assert.equal(cancelled.ref.refundState, 'review');
+  const partial = refundFixture({ inquire: { refundState: 'pending', refundOrderId: '9001', refundDue: false },
+    status: () => Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: 'Refunded' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 2 } } }) });
+  await partial.adapter.sweep(sweepSecret); assert.equal(partial.ref.refundState, 'review');
+});
+Deno.test('an unclear refund answer is never sent twice and goes to review', async () => {
+  for (const create of [
+    () => { throw Error('simulated network interruption'); },
+    () => Response.json({ IsSuccess: false, Message: 'Insufficient balance' }, { status: 400 }),
+    () => Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: 'Pending' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 4 } } }, { status: 201 }),
+  ]) {
+    const f = refundFixture({ create });
+    await f.adapter.sweep(sweepSecret);
+    await f.adapter.sweep(sweepSecret);
+    assert.equal(f.posts.length, 1); assert.equal(f.ref.refundState, 'review'); assert.equal(f.claims, 1);
+  }
+});
+Deno.test('no refund request without a verified MyFatoorah payment id', async () => {
+  const f = refundFixture({ inquire: { paymentId: null } });
+  await f.adapter.sweep(sweepSecret);
+  assert.equal(f.posts.length, 0); assert.equal(f.ref.refundState, 'review');
+});
+Deno.test('a paid booking that is not cancelled is never refunded', async () => {
+  const f = refundFixture({ inquire: { refundDue: false } });
+  await f.adapter.sweep(sweepSecret);
+  assert.equal(f.posts.length, 0); assert.equal(f.claims, 0); assert.equal(f.ref.refundState, null);
 });
