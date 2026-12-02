@@ -19,11 +19,15 @@ export function myfatoorahBooking(config: Config) {
     return { status: r.status, body: await r.json().catch(() => null) };
   }
   async function checkout(attempt: Data, language: string) {
-    if (!attempt.create || !await call('claim-create', attempt.id)) return attempt;
+    if (!attempt.create) return attempt;
+    // The card part only; a fully wallet-funded booking needs no gateway.
+    const external = attempt.externalFils ?? attempt.totalFils;
+    if (external === 0) return await call('wallet-capture', attempt.id);
+    if (!await call('claim-create', attempt.id)) return attempt;
     const expires = Date.parse(attempt.holdUntil) - 30000;
     if (!Number.isFinite(expires) || expires <= Date.now() + 60000) return await call('failed', attempt.id);
     const r = await request('POST', 'payments', {
-      Order: { Amount: attempt.totalFils / 1000, Currency: 'KWD', ExternalIdentifier: attempt.id },
+      Order: { Amount: external / 1000, Currency: 'KWD', ExternalIdentifier: attempt.id },
       DisplayPaymentMethods: ['knet', 'card'],
       PaymentExpiry: new Date(expires).toISOString(), NotificationOption: 'LINK', OperationType: 'PAY',
       Language: language === 'ar' ? 'AR' : 'EN',
@@ -42,8 +46,9 @@ export function myfatoorahBooking(config: Config) {
     if (r.status === 200 && r.body?.IsSuccess === false && r.body.Message === 'No invoices match this InvoiceId') return false;
     if (r.status !== 200 || r.body?.IsSuccess !== true) throw Error('UPAYMENTS_CHECK_UNAVAILABLE');
     const data = r.body.Data;
+    const external = ref.externalFils ?? ref.totalFils;
     if (String(data?.Invoice?.Id) !== ref.sessionId || data.Invoice.ExternalIdentifier !== id
-      || data.Amount?.BaseCurrency !== 'KWD' || fils(data.Amount.ValueInBaseCurrency) !== ref.totalFils) throw Error('UPAYMENTS_PROVIDER_MISMATCH');
+      || data.Amount?.BaseCurrency !== 'KWD' || fils(data.Amount.ValueInBaseCurrency) !== external) throw Error('UPAYMENTS_PROVIDER_MISMATCH');
     const transactions: Data[] = Array.isArray(data.Transactions) ? data.Transactions : [];
     const payment = transactions.find(t => t.Status === 'SUCCESS')?.PaymentId;
     if (!payment) {
@@ -56,9 +61,9 @@ export function myfatoorahBooking(config: Config) {
     const { Invoice: invoice, Transaction: transaction, Amount: amount } = verified.body.Data || {};
     if (String(invoice?.Id) !== ref.sessionId || invoice?.ExternalIdentifier !== id || invoice.Status !== 'PAID'
       || transaction?.Status !== 'SUCCESS' || transaction?.PaymentId !== payment
-      || amount?.BaseCurrency !== 'KWD' || fils(amount.ValueInBaseCurrency) !== ref.totalFils) throw Error('UPAYMENTS_PROVIDER_MISMATCH');
+      || amount?.BaseCurrency !== 'KWD' || fils(amount.ValueInBaseCurrency) !== external) throw Error('UPAYMENTS_PROVIDER_MISMATCH');
     await call('capture', id, { sessionId: ref.sessionId, paymentId: payment, externalIdentifier: id,
-      currency: 'KWD', totalFils: ref.totalFils });
+      currency: 'KWD', totalFils: external });
     return false;
   }
   // A refund is requested once; MyFatoorah carries it out from there (owner,
@@ -72,16 +77,20 @@ export function myfatoorahBooking(config: Config) {
       return await call('refunded', id, { refundOrderId: ref.refundOrderId });
     }
     if (!ref.refundDue || await call('claim-refund', id) !== true) return;
+    const refundFils = ref.externalFils ?? ref.totalFils;
     try {
       if (typeof ref.paymentId !== 'string' || !/^\d{1,100}$/.test(ref.paymentId)) throw Error('UPAYMENTS_PROVIDER_MISMATCH');
       const r = await request('POST', 'refunds', {
-        PaymentId: ref.paymentId, Amount: ref.totalFils / 1000, ExternalIdentifier: id,
+        PaymentId: ref.paymentId, Amount: refundFils / 1000, ExternalIdentifier: id,
         Comment: 'Barber++ Test booking refund',
       });
       const created = r.body?.Data?.Refund;
-      const refundOrderId = String(created?.Id ?? '');
+      const rawId = created?.Id;
+      // Only a text or whole-number ID is a real receipt; anything else is unclear.
+      const refundOrderId = typeof rawId === 'string' ? rawId
+        : typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0 ? String(rawId) : '';
       if ([200, 201].includes(r.status) && r.body?.IsSuccess === true && /^[A-Za-z0-9_-]{1,64}$/.test(refundOrderId)
-        && refundAmount(r.body.Data) === ref.totalFils) {
+        && refundAmount(r.body.Data) === refundFils) {
         await call('refund-pending', id, { refundOrderId });
         await call('refunded', id, { refundOrderId });
         return;
@@ -93,13 +102,14 @@ export function myfatoorahBooking(config: Config) {
     route: (data: Data, id: string | null = null) => call('route', id, data),
     slots: (data: Data) => call('slots', null, data),
     async start(data: Data, capability: string, walletFils?: number, native = false) {
-      if (native || walletFils) throw Error('UPAYMENTS_NOT_AVAILABLE');
-      return await checkout(await call('start', data.id, { booking: data, capability }), data.language);
+      if (native) throw Error('UPAYMENTS_NOT_AVAILABLE');
+      return await checkout(await call('start', data.id, { booking: data, capability,
+        ...(walletFils === undefined ? {} : { wallet_fils: walletFils }) }), data.language);
     },
     requestApproval: (data: Data) => call('request-approval', data.id, { booking: data }),
     async approvalCheckout(id: string, capability: string, walletFils: number, identity: Data, language: string, native = false) {
-      if (native || walletFils) throw Error('UPAYMENTS_NOT_AVAILABLE');
-      return await checkout(await call('approval-checkout', id, { ...identity, capability }), language);
+      if (native) throw Error('UPAYMENTS_NOT_AVAILABLE');
+      return await checkout(await call('approval-checkout', id, { ...identity, capability, wallet_fils: walletFils }), language);
     },
     async check(capability: string, identity: Data = {}) {
       const attempt = await call('read', null, { capability, ...identity });

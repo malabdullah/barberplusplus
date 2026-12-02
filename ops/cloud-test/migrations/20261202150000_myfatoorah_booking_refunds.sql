@@ -20,7 +20,7 @@ create or replace function public.myfatoorah_test_booking(p_action text, p_id uu
  set search_path to ''
  set statement_timeout to '12s'
 as $function$
-declare a upayments_test.booking_attempts%rowtype; shop uuid; result jsonb; invoice text;
+declare a upayments_test.booking_attempts%rowtype; shop uuid; result jsonb; invoice text; wallet_path boolean;
 begin
  if p_action='route' then
   if p_data?'capability' then select shop_id into shop from upayments_test.booking_attempts
@@ -105,10 +105,27 @@ begin
    or (p_data->>'totalFils')::bigint is distinct from a.total_fils then raise exception 'UPAYMENTS_PROVIDER_MISMATCH'; end if;
   p_data:=p_data||jsonb_build_object('providerOrderId',invoice,'trackId','myfatoorah:'||(p_data->>'paymentId'));
  elsif p_action='claim-refund' then
+  if a.refund_state is not null or not (a.state='review' or (a.state='paid'
+    and exists(select 1 from public.bookings b where b.id=p_id and b.status='cancelled'))) then return 'false'::jsonb; end if;
+  -- The shared engine returns wallet-backed refunds to the wallet itself
+  -- (with its own partial-refund check); everything else goes to MyFatoorah.
+  wallet_path:=a.state='paid' and a.wallet_id is not null and (a.wallet_fils>0 or a.wallet_refund_preference='wallet');
   -- Without a verified MyFatoorah payment there is nothing to refund against.
-  if coalesce(a.track_id,'')!~'^myfatoorah:[0-9]{1,100}$' then
-   update upayments_test.booking_attempts set refund_state='review' where id=p_id and refund_state is null;
+  if not wallet_path and coalesce(a.track_id,'')!~'^myfatoorah:[0-9]{1,100}$' then
+   update upayments_test.booking_attempts set refund_state='review' where id=p_id;
    return 'false'::jsonb;
+  end if;
+  -- Take the same receipt lock as manual refund recording before deciding.
+  -- Any refund already recorded on the receipt (partial or full) means the
+  -- money may already be back with the customer, so no MyFatoorah request is
+  -- sent and a person reviews it. Once this claim commits, the guard trigger
+  -- below refuses a manual refund until the automatic one is settled.
+  if a.receipt_id is not null then
+   perform 1 from private.settlement_receipts where id=a.receipt_id for update;
+   if not wallet_path and exists(select 1 from private.settlement_journals j where j.receipt_id=a.receipt_id and j.kind='refund') then
+    update upayments_test.booking_attempts set refund_state='review' where id=p_id;
+    return 'false'::jsonb;
+   end if;
   end if;
   return upayments_test.booking_with_methods(p_action,p_id,p_data);
  elsif p_action in ('refund-pending','refunded') then
@@ -118,5 +135,28 @@ begin
  result:=upayments_test.booking_with_methods(p_action,coalesce(p_id,a.id),p_data);
  return result||jsonb_build_object('provider','myfatoorah');
 end $function$;
+
+-- Manual refund recording (settlement_api.dispatch 'record-refund') locks the
+-- receipt before inserting its journal, as claim-refund now does. While a
+-- MyFatoorah refund is being requested or awaited, only that attempt's own
+-- 'refunded' step may add a refund journal to the receipt.
+create or replace function private.myfatoorah_refund_guard()
+ returns trigger
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+begin
+ if new.kind='refund' and exists(select 1 from upayments_test.booking_attempts a
+   where a.receipt_id=new.receipt_id and a.provider='myfatoorah'
+     and a.refund_state in ('requesting','pending') and new.created_by is distinct from a.id) then
+  raise exception 'SETTLEMENT_REFUND_IN_PROGRESS';
+ end if;
+ return new;
+end $function$;
+revoke all on function private.myfatoorah_refund_guard() from public;
+drop trigger if exists myfatoorah_refund_guard on private.settlement_journals;
+create trigger myfatoorah_refund_guard before insert on private.settlement_journals
+ for each row when (new.kind='refund') execute function private.myfatoorah_refund_guard();
 notify pgrst,'reload schema';
 commit;

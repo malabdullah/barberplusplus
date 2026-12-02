@@ -81,11 +81,51 @@ Deno.test('unopened invoice is pending and a foreign checkout origin is refused'
   const bad = fixture({ url: 'https://evil.example/pay' });
   await assert.rejects(() => bad.adapter.start({ id }, capability));
 });
-Deno.test('MyFatoorah adapter refuses wallet funds and native checkout', async () => {
+Deno.test('MyFatoorah adapter still refuses native checkout until the apps move', async () => {
   const f = fixture();
-  await assert.rejects(() => f.adapter.start({ id }, capability, 1));
   await assert.rejects(() => f.adapter.start({ id }, capability, 0, true));
   assert.equal(f.calls.length, 0);
+});
+function walletFixture(walletFils: number) {
+  const calls: any[] = []; let state = 'creating';
+  const view = () => ({ id, state, totalFils: 5000, externalFils: 5000 - walletFils, holdUntil: new Date(Date.now() + 7 * 60000).toISOString() });
+  const adapter = myfatoorahBooking({ token: 'test-only', rpc: async (action, _id, data) => {
+    calls.push({ action, data });
+    if (action === 'start') return { ...view(), create: true };
+    if (action === 'claim-create') return true;
+    if (action === 'attach') state = 'pending';
+    if (action === 'wallet-capture') state = 'paid';
+    if (action === 'inquire') return { ...view(), sessionId: invoice };
+    if (action === 'capture') { assert.equal(data.totalFils, 5000 - walletFils); state = 'paid'; }
+    return view();
+  }, fetcher: async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(String(options.body)) : undefined });
+    if (options?.method === 'POST') return Response.json({ IsSuccess: true, Data: { InvoiceId: invoice, PaymentURL: 'https://demo.myfatoorah.com/KWT/ie/demo' } });
+    const amount = { BaseCurrency: 'KWD', ValueInBaseCurrency: (5000 - walletFils) / 1000 };
+    if (String(url).includes('/invoices/')) return Response.json({ IsSuccess: true, Data: { Invoice: { Id: invoice, ExternalIdentifier: id, Status: 'PAID' }, Amount: amount, Transactions: [{ PaymentId: payment, Status: 'SUCCESS' }] } });
+    return Response.json({ IsSuccess: true, Data: { Invoice: { Id: invoice, ExternalIdentifier: id, Status: 'PAID' }, Transaction: { PaymentId: payment, Status: 'SUCCESS' }, Amount: amount } });
+  } });
+  return { adapter, calls };
+}
+Deno.test('wallet plus card charges MyFatoorah only for the card part', async () => {
+  const f = walletFixture(2000);
+  await f.adapter.start({ id }, capability, 2000);
+  assert.equal(f.calls[0].data.wallet_fils, 2000);
+  assert.equal(f.calls.find(c => c.body)?.body.Order.Amount, 3);
+  const result = await f.adapter.check(capability);
+  assert.equal(result.state, 'paid');
+});
+Deno.test('a fully wallet-funded booking completes without contacting MyFatoorah', async () => {
+  const f = walletFixture(5000);
+  const result = await f.adapter.start({ id }, capability, 5000);
+  assert.equal(result.state, 'paid');
+  assert.deepEqual(f.calls.map(c => c.action).filter(Boolean), ['start', 'wallet-capture']);
+  assert.equal(f.calls.filter(c => c.url).length, 0);
+});
+Deno.test('approval checkout passes the chosen wallet amount', async () => {
+  const f = walletFixture(1000);
+  await f.adapter.approvalCheckout(id, capability, 1000, { account_user_id: id }, 'en');
+  assert.equal(f.calls[0].action, 'approval-checkout'); assert.equal(f.calls[0].data.wallet_fils, 1000);
 });
 Deno.test('website payments use MyFatoorah only; unenrolled shops get shared at-shop slots', async () => {
   let enrolled = false; const used: string[] = [];
@@ -191,6 +231,13 @@ function refundFixture(options: { inquire?: Record<string, unknown>; create?: (b
   return { adapter, calls, posts, get ref() { return ref; }, get claims() { return claims; } };
 }
 const sweepSecret = 'b'.repeat(64);
+Deno.test('a split wallet booking refund asks MyFatoorah only for the card part', async () => {
+  const f = refundFixture({ inquire: { externalFils: 3000 },
+    create: () => Response.json({ IsSuccess: true, Data: { Refund: { Id: '9001', Status: 'Pending' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 3 } } }, { status: 201 }) });
+  await f.adapter.sweep(sweepSecret);
+  assert.equal(f.posts[0].Amount, 3);
+  assert.equal(f.ref.refundState, 'refunded');
+});
 Deno.test('a cancelled paid booking gets one MyFatoorah refund request for the exact amount', async () => {
   const f = refundFixture();
   await f.adapter.sweep(sweepSecret);
@@ -216,6 +263,19 @@ Deno.test('an unclear refund answer is never sent twice and goes to review', asy
     await f.adapter.sweep(sweepSecret);
     assert.equal(f.posts.length, 1); assert.equal(f.ref.refundState, 'review'); assert.equal(f.claims, 1);
   }
+});
+Deno.test('a malformed refund receipt ID goes to review instead of being recorded', async () => {
+  for (const Id of [true, false, null, {}, ['9001'], 0, -5, 1.5, '', 'has space']) {
+    const f = refundFixture({ create: () => Response.json({ IsSuccess: true, Data: { Refund: { Id, Status: 'Pending' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 5 } } }, { status: 201 }) });
+    await f.adapter.sweep(sweepSecret);
+    assert.equal(f.posts.length, 1); assert.equal(f.ref.refundState, 'review', `Id ${JSON.stringify(Id)}`);
+    assert.equal(f.calls.some(c => c.action === 'refund-pending' || c.action === 'refunded'), false);
+  }
+});
+Deno.test('a whole-number refund receipt ID is accepted', async () => {
+  const f = refundFixture({ create: () => Response.json({ IsSuccess: true, Data: { Refund: { Id: 9001, Status: 'Pending' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 5 } } }, { status: 201 }) });
+  await f.adapter.sweep(sweepSecret);
+  assert.equal(f.ref.refundState, 'refunded'); assert.equal(f.ref.refundOrderId, '9001');
 });
 Deno.test('no refund request without a verified MyFatoorah payment id', async () => {
   const f = refundFixture({ inquire: { paymentId: null } });
