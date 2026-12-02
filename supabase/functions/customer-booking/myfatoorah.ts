@@ -1,4 +1,4 @@
-import { checkoutUrl, fils, transactionOutcome } from '../myfatoorah-subscription/handler.ts';
+import { checkoutUrl, fils, invoiceClosed, transactionOutcome } from '../myfatoorah-subscription/handler.ts';
 import { pilotSite } from './upayments.ts';
 
 type Data = Record<string, any>;
@@ -46,7 +46,7 @@ export function myfatoorahBooking(config: Config) {
     const transactions: Data[] = Array.isArray(data.Transactions) ? data.Transactions : [];
     const payment = transactions.find(t => t.Status === 'SUCCESS')?.PaymentId;
     if (!payment) {
-      if (['EXPIRED', 'CANCELLED'].includes(data.Invoice.Status)) await call('failed', id);
+      if (invoiceClosed(data.Invoice)) await call('failed', id);
       return transactionOutcome(transactions) !== null;
     }
     if (typeof payment !== 'string' || !/^\d{1,100}$/.test(payment)) throw Error('UPAYMENTS_PROVIDER_MISMATCH');

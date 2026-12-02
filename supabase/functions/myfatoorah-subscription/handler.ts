@@ -24,6 +24,18 @@ export function transactionOutcome(transactions: Payload[]) {
   return retryable?.Status === 'FAILED' ? 'declined' : retryable?.Status === 'CANCELED' ? 'cancelled' : null;
 }
 
+// MyFatoorah documents invoice statuses PAID, PENDING and CANCELED. An invoice
+// whose expiration has passed can still report PENDING, so its own
+// ExpirationDate is also terminal evidence. The grace period avoids closing an
+// attempt while a last-second payment could still be settling.
+export const expiryGraceMs = 2 * 60000;
+export function invoiceClosed(invoice: Payload | undefined, now = Date.now()) {
+  const status = String(invoice?.Status || '').toUpperCase();
+  if (['CANCELED', 'CANCELLED', 'EXPIRED'].includes(status)) return true;
+  const expires = Date.parse(String(invoice?.ExpirationDate || ''));
+  return status !== 'PAID' && Number.isFinite(expires) && expires + expiryGraceMs < now;
+}
+
 export function checkoutUrl(value: unknown) {
   const url = new URL(String(value));
   if (url.origin !== 'https://demo.myfatoorah.com' || url.username || url.password) {
@@ -107,7 +119,7 @@ export function createHandler(config: Config) {
       }
       const transactions = Array.isArray(data.Transactions) ? data.Transactions : [];
       paymentId = transactions.find((t: Payload) => t.Status === 'SUCCESS')?.PaymentId;
-      if (!paymentId && ['EXPIRED', 'CANCELLED'].includes(data.Invoice.Status)) {
+      if (!paymentId && invoiceClosed(data.Invoice)) {
         return await config.provider('failed', attempt.id, {
           orderId: attempt.id, sessionId: reference.sessionId,
         });
@@ -126,6 +138,11 @@ export function createHandler(config: Config) {
         orderId: attempt.id, sessionId: String(invoice.Id), trackId: paymentId,
         currency: amount.BaseCurrency, totalFils: fils(amount.ValueInBaseCurrency),
       });
+    }
+    // A closed invoice cannot be paid again: release the attempt so the manager
+    // can start a fresh checkout instead of being sent back to a dead invoice.
+    if (invoiceClosed(invoice)) {
+      return await config.provider('failed', attempt.id, { orderId: attempt.id, sessionId: reference.sessionId });
     }
     // A failed card attempt can still be retried at the same hosted invoice.
     // Keep the checkout pending instead of releasing it for a duplicate payment.

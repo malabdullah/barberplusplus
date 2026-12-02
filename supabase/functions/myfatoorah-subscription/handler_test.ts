@@ -142,6 +142,45 @@ Deno.test('expired invoice only closes after matching API evidence', async () =>
   assertEquals(f.captures, 0);
 });
 
+function expiringFixture(status: string, expiresInMs: number) {
+  const f = fixture();
+  const fetcher = f.config.fetcher;
+  f.config.fetcher = async (...args: any[]) => {
+    const result = await fetcher(...args); const body = await result.json();
+    if (body.Data?.Invoice) {
+      body.Data.Invoice.Status = status;
+      body.Data.Invoice.ExpirationDate = new Date(Date.now() + expiresInMs).toISOString();
+      if (body.Data.Transaction) body.Data.Transaction.Status = 'FAILED';
+    }
+    return Response.json(body);
+  };
+  return f;
+}
+for (const paymentId of [payment, undefined]) {
+  Deno.test(`a declined invoice past its expiry closes as failed (${paymentId ? 'with' : 'without'} return id)`, async () => {
+    const f = expiringFixture('PENDING', -60 * 60000); await f.send({ action: 'start' });
+    await f.send({ action: 'check', ...(paymentId ? { paymentId } : {}) });
+    assertEquals(f.calls.some(c => c.action === 'failed'), true);
+    assertEquals(f.captures, 0);
+  });
+}
+Deno.test('a declined invoice that has not expired stays retryable', async () => {
+  const f = expiringFixture('PENDING', 60 * 60000); await f.send({ action: 'start' });
+  assertEquals((await (await f.send({ action: 'check', paymentId: payment })).json()).attempt.state, 'pending');
+  assertEquals(f.calls.some(c => c.action === 'failed'), false);
+});
+Deno.test('an invoice just past expiry gets a short settling grace period', async () => {
+  const f = expiringFixture('PENDING', -30000); await f.send({ action: 'start' });
+  await f.send({ action: 'check', paymentId: payment });
+  assertEquals(f.calls.some(c => c.action === 'failed'), false);
+});
+Deno.test('a documented CANCELED invoice closes as failed', async () => {
+  const f = expiringFixture('CANCELED', 60 * 60000); await f.send({ action: 'start' });
+  await f.send({ action: 'check', paymentId: payment });
+  assertEquals(f.calls.some(c => c.action === 'failed'), true);
+  assertEquals(f.captures, 0);
+});
+
 Deno.test('UPayments parity: simultaneous subscription starts create only one invoice',async()=>{
  const f=fixture();await Promise.all([f.send({action:'start'}),f.send({action:'start'})]);
  assertEquals(f.calls.filter(c=>c.options?.method==='POST').length,1);
