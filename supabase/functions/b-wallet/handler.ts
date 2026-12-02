@@ -1,80 +1,97 @@
 import { nativeWalletReturnUrl, requestsNativeWallet } from '../_shared/native-wallet-test.ts';
-import { authorizedWebhook, bodyText, fils, sandboxRequester } from '../_shared/upayments-sandbox.ts';
+import { bodyText } from '../_shared/body-text.ts';
+import { checkoutUrl, fils, invoiceClosed } from '../myfatoorah-subscription/handler.ts';
 
 export const walletProject = 'https://qvkucvcjmojjbphlzlks.supabase.co';
 export const walletSite = 'https://barber-test.alabdullah-cs.workers.dev';
-const hookUrl = walletProject + '/functions/v1/b-wallet/webhook/';
+const api = 'https://apitest.myfatoorah.com/v3/';
 const returnUrl = walletSite + '/customer/wallet?payment=return';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const session = /^[A-Za-z0-9_-]{10,90}$/;
-const reference = /^[A-Za-z0-9_-]{12,255}$/;
+const invoicePattern = /^\d{1,30}$/;
+const paymentPattern = /^\d{1,100}$/;
 type Identity = { user_id: string; session_id: string };
-type Data = Record<string, unknown>;
-type Topup = { id: string; state: string; amountFils: string; create?: boolean; sessionId?: string };
+type Data = Record<string, any>;
+type Topup = { id: string; state: string; amountFils: string; create?: boolean; sessionId?: string; provider?: string };
 type Config = {
   token: string;
-  secret: string;
   fetcher?: typeof fetch;
   allows: (req: Request) => Promise<boolean>;
   identify: (token: string) => Promise<Identity | null>;
   rpc: (action: string, id: string | null, data: Data) => Promise<unknown>;
 };
 
-const fromOrder = (value: string) => value.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
-const orderFor = (id: string) => id.replaceAll('-', '');
 function json(status: number, data: unknown) {
   return new Response(JSON.stringify(data), {
     status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
 }
+const amountOf = (amount: Data | undefined) => amount?.BaseCurrency === 'KWD' ? fils(amount.ValueInBaseCurrency) : null;
 
+// B-Wallet top-ups through MyFatoorah's hosted page. Card details never reach
+// Barber++, and a browser return never credits anything: only a server-side
+// check of the bound invoice and its successful payment does.
 export function createWalletHandler(config: Config) {
-  const request = sandboxRequester(config);
+  async function request(method: string, path: string, body?: Data, idempotency?: string) {
+    const r = await (config.fetcher || fetch)(api + path, {
+      method, redirect: 'error', signal: AbortSignal.timeout(12000),
+      headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json', Accept: 'application/json',
+        ...(idempotency ? { 'Idempotency-Key': idempotency } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }
 
   async function reconcile(id: string) {
     const topup = await config.rpc('reconcile', id, {}) as Topup | null;
-    const sessionId = topup?.sessionId;
-    if (!topup || !['pending', 'review', 'failed'].includes(topup.state) || !session.test(sessionId || '')) return;
-    const result = await request('GET', 'get-payment-status?session_id=' + encodeURIComponent(sessionId!));
-    const transaction = result.body?.data?.transaction;
-    if (result.http !== 201 || result.body?.status !== true || !transaction) throw Error('WALLET_PROVIDER_UNAVAILABLE');
-    const order = orderFor(id);
-    if (transaction.merchant_requested_order_id !== order || transaction.reference !== order
-      || transaction.notify_url !== hookUrl + order) throw Error('WALLET_PROVIDER_MISMATCH');
-    if (transaction.isTerminalStatus !== true) return;
-    if (transaction.result === 'CAPTURED') {
-      const amount = fils(transaction.total_paid_non_kwd);
-      if (amount === null || transaction.currency_type !== 'KWD' || !session.test(transaction.track_id || '')
-        || !reference.test(transaction.order_id || '')) throw Error('WALLET_PROVIDER_MISMATCH');
-      await config.rpc('capture', id, { session_id: sessionId, track_id: transaction.track_id,
-        order_id: transaction.order_id, amount_fils: amount, currency: 'KWD' });
-    } else if (['FAILED', 'NOT CAPTURED', 'CANCELED'].includes(transaction.result)) {
-      await config.rpc('fail', id, { session_id: sessionId });
+    const sessionId = topup?.sessionId || '';
+    // Top-ups started before the MyFatoorah switch are left to review.
+    if (!topup || topup.provider !== 'myfatoorah' || !['pending', 'review', 'failed'].includes(topup.state)
+      || !invoicePattern.test(sessionId)) return;
+    const expected = Number(topup.amountFils);
+    const r = await request('GET', 'invoices/' + sessionId);
+    if (r.status === 200 && r.body?.IsSuccess === false && r.body.Message === 'No invoices match this InvoiceId') return;
+    if (r.status !== 200 || r.body?.IsSuccess !== true) throw Error('WALLET_PROVIDER_UNAVAILABLE');
+    const data = r.body.Data;
+    if (String(data?.Invoice?.Id) !== sessionId || data.Invoice.ExternalIdentifier !== id
+      || amountOf(data.Amount) !== expected) throw Error('WALLET_PROVIDER_MISMATCH');
+    const transactions: Data[] = Array.isArray(data.Transactions) ? data.Transactions : [];
+    const payment = transactions.find(t => t.Status === 'SUCCESS')?.PaymentId;
+    if (!payment) {
+      if (invoiceClosed(data.Invoice)) await config.rpc('fail', id, { session_id: sessionId });
+      return;
     }
+    if (typeof payment !== 'string' || !paymentPattern.test(payment)) throw Error('WALLET_PROVIDER_MISMATCH');
+    const verified = await request('GET', 'payments/' + payment);
+    if (verified.status !== 200 || verified.body?.IsSuccess !== true) throw Error('WALLET_PROVIDER_UNAVAILABLE');
+    const { Invoice: invoice, Transaction: transaction, Amount: amount } = verified.body.Data || {};
+    if (String(invoice?.Id) !== sessionId || invoice?.ExternalIdentifier !== id || invoice.Status !== 'PAID'
+      || transaction?.Status !== 'SUCCESS' || transaction?.PaymentId !== payment || amountOf(amount) !== expected) {
+      throw Error('WALLET_PROVIDER_MISMATCH');
+    }
+    await config.rpc('capture', id, { session_id: sessionId, track_id: 'myfatoorah:' + payment,
+      order_id: sessionId, amount_fils: expected, currency: 'KWD' });
   }
 
   async function start(id: string, amount: number, identity: Identity, language: string, native: boolean) {
     const topup = await config.rpc('start', id, { ...identity, amount_fils: amount }) as Topup;
     if (!topup.create) return topup;
-    const order = orderFor(topup.id);
-    const callbackUrl = native ? nativeWalletReturnUrl : returnUrl;
     try {
-      const response = await request('POST', 'charge', JSON.stringify({
-        order: { id: order, reference: order, currency: 'KWD', amount: Number(topup.amountFils) / 1000,
-          description: 'Barber++ Test B-Wallet top-up' },
-        reference: { id: order }, tokens: {}, language,
-        returnUrl: callbackUrl, cancelUrl: callbackUrl, notificationUrl: hookUrl + order, paymentLinkExpiryInMinutes: 5,
-      }));
-      if ([400, 401, 403, 422].includes(response.http) && response.body?.status === false) {
+      const r = await request('POST', 'payments', {
+        Order: { Amount: Number(topup.amountFils) / 1000, Currency: 'KWD', ExternalIdentifier: topup.id },
+        DisplayPaymentMethods: ['knet', 'card'], PaymentExpiry: new Date(Date.now() + 5 * 60000).toISOString(),
+        NotificationOption: 'LINK', OperationType: 'PAY', Language: language === 'ar' ? 'AR' : 'EN',
+        IntegrationUrls: { Redirection: native ? nativeWalletReturnUrl : returnUrl },
+      }, 'barber-test-topup-' + topup.id);
+      if ([400, 401, 403, 422].includes(r.status) && r.body?.IsSuccess === false) {
         return await config.rpc('fail', topup.id, {});
       }
-      const link = new URL(response.body?.data?.link || '');
-      const sessionId = link.searchParams.get('session_id') || '';
-      if (response.http !== 201 || response.body?.status !== true || link.origin !== 'https://sandbox.upayments.com'
-        || link.username || link.password || !session.test(sessionId)) throw Error('WALLET_PROVIDER_UNAVAILABLE');
-      return await config.rpc('attach', topup.id, { session_id: sessionId, checkout_url: link.href });
+      const invoice = String(r.body?.Data?.InvoiceId ?? '');
+      if (![200, 201].includes(r.status) || r.body?.IsSuccess !== true || !invoicePattern.test(invoice)) {
+        throw Error('WALLET_PROVIDER_UNAVAILABLE');
+      }
+      return await config.rpc('attach', topup.id, { session_id: invoice, checkout_url: checkoutUrl(r.body.Data.PaymentURL) });
     } catch {
-      // UPayments may have created the session before the network failed. Only
+      // MyFatoorah may have created the invoice before the network failed. Only
       // reconciliation or operator review can clear this attempt.
       return await config.rpc('review', topup.id, {});
     }
@@ -83,15 +100,8 @@ export function createWalletHandler(config: Config) {
   return async (req: Request) => {
     if (req.method !== 'POST') return json(405, { error: 'INVALID_REQUEST' });
     const path = new URL(req.url).pathname;
-    const hook = path.match(/\/b-wallet\/webhook\/([a-f0-9]{32})$/);
-    const sweep = path.endsWith('/b-wallet/sweep');
     try {
-      if (hook) {
-        if (!await authorizedWebhook(req, await bodyText(req), config.secret, hookUrl + hook[1])) return json(401, {});
-        await reconcile(fromOrder(hook[1]));
-        return new Response(null, { status: 204 });
-      }
-      if (sweep) {
+      if (path.endsWith('/b-wallet/sweep')) {
         const key = req.headers.get('x-booking-sweep') || '';
         if (!/^[a-f0-9]{64}$/.test(key)) return json(401, {});
         const ids = await config.rpc('due-ids', null, { worker_key: key }) as string[];

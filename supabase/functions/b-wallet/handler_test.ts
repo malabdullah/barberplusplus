@@ -1,20 +1,39 @@
 import { strict as assert } from 'node:assert';
 import { createWalletHandler, walletProject, walletSite } from './handler.ts';
-import { sign } from '../_shared/upayments-sandbox.ts';
 
 const id = '10000000-0000-4000-8000-000000000001';
-const order = id.replaceAll('-', '');
 const endpoint = walletProject + '/functions/v1/b-wallet';
-const callback = endpoint + '/webhook/' + order;
-const secret = 'unit-test-secret';
 const identity = { user_id: id, session_id: id };
-const exampleSession = 'example_session_001';
+const invoice = '7654321';
+const payment = '0707987654321';
+const sweepKey = 'c'.repeat(64);
 
-Deno.test('wallet checkout is gated and only creates a charge for a new valid signed-in intent', async () => {
-  let starts = 0;
-  let charges = 0;
+function provider(change: { invoice?: Data; detail?: Data; transactions?: Data[]; missing?: boolean } = {}) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const fetcher = (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    assert.equal(new URL(String(url)).origin, 'https://apitest.myfatoorah.com');
+    if (String(url).includes('/invoices/')) {
+      if (change.missing) return Promise.resolve(Response.json({ IsSuccess: false, Message: 'No invoices match this InvoiceId' }));
+      return Promise.resolve(Response.json({ IsSuccess: true, Data: {
+        Invoice: { Id: invoice, ExternalIdentifier: id, Status: 'PAID', ...change.invoice },
+        Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: '1.250' },
+        Transactions: change.transactions ?? [{ PaymentId: payment, Status: 'SUCCESS' }],
+      } }));
+    }
+    return Promise.resolve(Response.json({ IsSuccess: true, Data: {
+      Invoice: { Id: invoice, ExternalIdentifier: id, Status: 'PAID' }, Transaction: { PaymentId: payment, Status: 'SUCCESS' },
+      Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 1.25 }, ...change.detail,
+    } }));
+  };
+  return { calls, fetcher };
+}
+type Data = Record<string, any>;
+
+Deno.test('wallet top-up is gated and creates one MyFatoorah invoice for a new valid signed-in intent', async () => {
+  let starts = 0; const posts: Data[] = []; const headers: Headers[] = [];
   const handler = createWalletHandler({
-    token: 'unit-test-token', secret, allows: req => Promise.resolve(req.headers.get('x-test') === 'allowed'),
+    token: 'unit-test-token', allows: req => Promise.resolve(req.headers.get('x-test') === 'allowed'),
     identify: token => Promise.resolve(token === 'signed-in' ? identity : null),
     rpc: (action, _id, data) => {
       if (action === 'start') {
@@ -22,113 +41,94 @@ Deno.test('wallet checkout is gated and only creates a charge for a new valid si
         return Promise.resolve({ id, state: 'creating', amountFils: '1250', create: ++starts === 1 });
       }
       assert.equal(action, 'attach');
-      return Promise.resolve({ id,state: 'pending', checkoutUrl: data.checkout_url });
+      assert.equal(data.session_id, invoice);
+      return Promise.resolve({ id, state: 'pending', checkoutUrl: data.checkout_url });
     },
-    fetcher: (_url, init) => {
-      charges++;
-      const request = JSON.parse(String(init?.body));
-      assert.equal(request.order.amount, 1.25);
-      assert.equal(request.notificationUrl, callback);
-      return Promise.resolve(Response.json({ status: true, data: {
-        link: 'https://sandbox.upayments.com/pay?session_id=' + exampleSession,
-      } }, { status: 201 }));
+    fetcher: (url, init) => {
+      assert.equal(String(url), 'https://apitest.myfatoorah.com/v3/payments');
+      posts.push(JSON.parse(String(init?.body))); headers.push(new Headers(init?.headers));
+      return Promise.resolve(Response.json({ IsSuccess: true, Data: { InvoiceId: Number(invoice), PaymentURL: 'https://demo.myfatoorah.com/KWT/ie/topup' } }, { status: 201 }));
     },
   });
-  const call = (amountFils: number, headers: Record<string,string>) => handler(new Request(walletSite, {
-    method: 'POST', headers, body: JSON.stringify({ action: 'start', id, amountFils }),
+  const call = (amountFils: number, extra: Record<string, string>) => handler(new Request(walletSite, {
+    method: 'POST', headers: extra, body: JSON.stringify({ action: 'start', id, amountFils, language: 'ar' }),
   }));
   assert.equal((await call(1250, {})).status, 403);
   assert.equal((await call(1250, { 'x-test': 'allowed' })).status, 401);
-  const headers = { 'x-test':'allowed', Authorization:'Bearer signed-in' };
-  assert.equal((await call(12.5, headers)).status, 400);
-  assert.equal((await (await call(1250, headers)).json()).topup.state, 'pending');
-  assert.equal((await call(1250, headers)).status, 200);
-  assert.equal(charges, 1);
+  const signedIn = { 'x-test': 'allowed', Authorization: 'Bearer signed-in' };
+  assert.equal((await call(12.5, signedIn)).status, 400);
+  const first = await (await call(1250, signedIn)).json();
+  assert.equal(first.topup.state, 'pending');
+  assert.equal(first.topup.checkoutUrl, 'https://demo.myfatoorah.com/KWT/ie/topup');
+  assert.equal((await call(1250, signedIn)).status, 200);
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].Order, { Amount: 1.25, Currency: 'KWD', ExternalIdentifier: id });
+  assert.equal(posts[0].Language, 'AR');
+  assert.equal(posts[0].IntegrationUrls.Redirection, walletSite + '/customer/wallet?payment=return');
+  assert.equal(headers[0].get('Idempotency-Key'), 'barber-test-topup-' + id);
 });
 
-Deno.test('wallet callback ignores the supplied status and verifies the provider transaction', async () => {
-  let captures = 0;
-  let credited = false;
-  let providerAmount: number | string = '1.250';
-  const handler = createWalletHandler({
-    token: 'unit-test-token', secret, allows: () => Promise.resolve(false), identify: () => Promise.resolve(null),
-    rpc: (action, attempt, data) => {
-      assert.equal(attempt, id);
-      if (action === 'reconcile') return Promise.resolve({ state: credited ? 'credited' : 'review', sessionId: exampleSession });
-      assert.equal(action, 'capture');
-      assert.equal(data.amount_fils, 1250);
-      captures++;
-      credited = true;
-      return Promise.resolve(null);
-    },
-    fetcher: (url) => {
-      assert.equal(new URL(String(url)).searchParams.get('session_id'), exampleSession);
-      return Promise.resolve(Response.json({ status: true, data: { transaction: {
-        merchant_requested_order_id: order, reference: order, notify_url: callback, result:'CAPTURED',
-        isTerminalStatus: true, total_paid_non_kwd: providerAmount, currency_type:'KWD',
-        track_id:'example_tracking_01', order_id:'example_order_0001',
-      } } }, { status: 201 }));
-    },
-  });
-  const raw = '{"result":"FAILED"}';
-  const stamp = String(Math.floor(Date.now() / 1000));
-  const headers = { 'x-timestamp': stamp, 'x-signature': await sign(secret, stamp + 'POST' + callback + raw) };
-  assert.equal((await handler(new Request(callback, { method:'POST', body:raw }))).status, 401);
-  providerAmount = 'invalid';
-  assert.equal((await handler(new Request(callback, { method:'POST', body:raw, headers }))).status, 503);
-  providerAmount = 1.25;
-  assert.equal((await handler(new Request(callback, { method:'POST', body:raw, headers }))).status, 204);
-  assert.equal((await handler(new Request(callback, { method:'POST', body:raw, headers }))).status, 204);
-  assert.equal(captures, 1);
+Deno.test('an unexpected checkout link or lost answer leaves the top-up in review, never a second invoice', async () => {
+  for (const reply of [
+    () => Response.json({ IsSuccess: true, Data: { InvoiceId: invoice, PaymentURL: 'https://evil.example/pay' } }, { status: 201 }),
+    () => { throw Error('simulated network interruption'); },
+  ]) {
+    const actions: string[] = [];
+    const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(true), identify: () => Promise.resolve(identity),
+      rpc: action => { actions.push(action); return Promise.resolve(action === 'start' ? { id, state: 'creating', amountFils: '1250', create: true } : { id, state: 'review' }); },
+      fetcher: () => Promise.resolve(reply()) });
+    const response = await handler(new Request(walletSite, { method: 'POST', body: JSON.stringify({ action: 'start', id, amountFils: 1250 }) }));
+    assert.equal((await response.json()).topup.state, 'review');
+    assert.deepEqual(actions, ['start', 'review']);
+  }
 });
 
-Deno.test('expired wallet link stays unresolved until a bound terminal non-capture', async () => {
-  let state = 'review';
-  let terminal: boolean | undefined;
-  let reference = order;
-  let charges = 0;
-  const handler = createWalletHandler({
-    token: 'unit-test-token', secret, allows: () => Promise.resolve(true),
-    identify: () => Promise.resolve(identity),
-    rpc: (action, _id, data) => {
-      if (action === 'read' || action === 'latest') {
-        return Promise.resolve({ id, state, amountFils: '1250', checkoutUrl: null, linkExpired: state === 'review' });
-      }
-      if (action === 'reconcile') return Promise.resolve({ state, sessionId: exampleSession });
-      if (action === 'start') return Promise.resolve({ id, state, amountFils: '1250' });
-      assert.equal(action, 'fail');
-      assert.equal(data.session_id, exampleSession);
-      state = 'failed';
-      return Promise.resolve(null);
-    },
-    fetcher: (url, init) => {
-      if (init?.method === 'POST') charges++;
-      assert.equal(init?.method, 'GET');
-      assert.equal(new URL(String(url)).searchParams.get('session_id'), exampleSession);
-      return Promise.resolve(Response.json({ status: true, data: { transaction: {
-        merchant_requested_order_id: order, reference, notify_url: callback, result: 'NOT CAPTURED',
-        status: terminal ? 'done' : 'PENDING', isTerminalStatus: terminal, total_paid_non_kwd: '1.250',
-      } } }, { status: 201 }));
-    },
-  });
-  const call = (action: string) => handler(new Request(walletSite, {
-    method: 'POST', body: JSON.stringify({
-      action, id: action === 'start' ? '10000000-0000-4000-8000-000000000002' : id, amountFils: 1250,
-    }),
-  }));
-  const { topup } = await (await call('check')).json();
-  assert.deepEqual(topup, { id, state: 'review', amountFils: '1250', checkoutUrl: null, linkExpired: true });
-  assert.equal((await (await call('start')).json()).topup.id, id);
-  assert.equal(charges, 0);
+Deno.test('the sweep credits a top-up only after verifying the bound MyFatoorah invoice and payment', async () => {
+  for (const [change, credited] of [
+    [{}, true],
+    [{ detail: { Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: 1 } } }, false],
+    [{ invoice: { ExternalIdentifier: 'other' } }, false],
+    [{ detail: { Invoice: { Id: invoice, ExternalIdentifier: id, Status: 'PENDING' } } }, false],
+  ] as [Data, boolean][]) {
+    const captured: Data[] = []; const p = provider(change);
+    const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null), fetcher: p.fetcher,
+      rpc: (action, attempt, data) => {
+        if (action === 'due-ids') { assert.equal(data.worker_key, sweepKey); return Promise.resolve([id]); }
+        assert.equal(attempt, id);
+        if (action === 'reconcile') return Promise.resolve({ id, state: 'pending', sessionId: invoice, amountFils: '1250', provider: 'myfatoorah' });
+        if (action === 'capture') captured.push(data);
+        return Promise.resolve(null);
+      } });
+    const response = await handler(new Request(endpoint + '/sweep', { method: 'POST', headers: { 'x-booking-sweep': sweepKey } }));
+    assert.equal(response.status, 204);
+    assert.deepEqual(captured, credited ? [{ session_id: invoice, track_id: 'myfatoorah:' + payment, order_id: invoice, amount_fils: 1250, currency: 'KWD' }] : []);
+  }
+});
 
-  terminal = true;
-  reference = 'different-order';
-  assert.equal((await call('check')).status, 503);
-  assert.equal(state, 'review');
+Deno.test('a closed unpaid invoice fails the top-up; an open one and pre-switch top-ups are left alone', async () => {
+  const run = async (topup: Data, change: Data) => {
+    const actions: string[] = []; const p = provider(change);
+    const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null), fetcher: p.fetcher,
+      rpc: (action, _id, data) => {
+        actions.push(action);
+        if (action === 'due-ids') return Promise.resolve([id]);
+        if (action === 'reconcile') return Promise.resolve({ id, state: 'pending', sessionId: invoice, amountFils: '1250', provider: 'myfatoorah', ...topup });
+        if (action === 'fail') assert.equal(data.session_id, invoice);
+        return Promise.resolve(null);
+      } });
+    await handler(new Request(endpoint + '/sweep', { method: 'POST', headers: { 'x-booking-sweep': sweepKey } }));
+    return { actions, lookups: p.calls.length };
+  };
+  assert.deepEqual((await run({}, { invoice: { Status: 'EXPIRED' }, transactions: [] })).actions, ['due-ids', 'reconcile', 'fail', 'delay']);
+  assert.deepEqual((await run({}, { invoice: { Status: 'PENDING' }, transactions: [{ PaymentId: payment, Status: 'FAILED' }] })).actions, ['due-ids', 'reconcile', 'delay']);
+  const legacy = await run({ provider: 'upayments', sessionId: 'legacy_session_token' }, {});
+  assert.deepEqual(legacy.actions, ['due-ids', 'reconcile', 'delay']); assert.equal(legacy.lookups, 0);
+});
 
-  reference = order;
-  const result = await call('check');
-  assert.equal(result.status, 200);
-  assert.equal((await result.json()).topup.state, 'failed');
-  assert.equal(charges, 0);
+Deno.test('the sweep requires its worker key and there is no unsigned webhook route', async () => {
+  const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null),
+    rpc: () => Promise.reject(Error('no database call expected')), fetcher: () => Promise.reject(Error('no provider call expected')) });
+  assert.equal((await handler(new Request(endpoint + '/sweep', { method: 'POST' }))).status, 401);
+  assert.equal((await handler(new Request(endpoint + '/webhook/' + id.replaceAll('-', ''), { method: 'POST', body: '{}' }))).status, 403);
+  assert.equal((await handler(new Request(endpoint, { method: 'GET' }))).status, 405);
 });
