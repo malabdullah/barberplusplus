@@ -87,8 +87,9 @@ listings, advisors, issues and type generation) so Claude Code sessions do
 not stall on approval prompts. Log reads (they can hold emails and request
 details), SQL execution, migrations, Function deploys, secrets, branch and
 project changes stay on an explicit prompt. The connector reaches managed
-Supabase projects only; self-hosted production is not reachable through it, and Live access of any kind still needs the owner's direct approval.
-Keep personal overrides in the untracked `.claude/settings.local.json`.
+Supabase projects only; self-hosted production is not reachable through it,
+and Live access of any kind still needs the owner's direct approval. Keep personal
+overrides in the untracked `.claude/settings.local.json`.
 
 ## Native iOS compatibility scope
 
