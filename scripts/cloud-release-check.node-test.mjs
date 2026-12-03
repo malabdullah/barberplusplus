@@ -60,7 +60,7 @@ test('allows each role only its own listed operations', () => {
   for (const [role, method, url, body, changes] of [
     ['public', 'GET', `${TEST_ORIGIN}/book`], ['public', 'POST', `${TEST_ORIGIN}/test-api/customer-booking`, '{"action":"discovery-filters"}'],
     ['manager', 'GET', `${api}/rest/v1/bookings?select=id`], ['manager', 'POST', `${api}/rest/v1/rpc/manager_finances`, '{"p_action":"options"}'],
-    ['manager', 'POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"list"}'], ['manager', 'POST', `${TEST_ORIGIN}/test-api/upayments-subscription`, '{"action":"read"}'],
+    ['manager', 'POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"list"}'], ['manager', 'POST', `${TEST_ORIGIN}/test-api/myfatoorah-subscription`, '{"action":"read"}'],
     ['customer', 'POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":"profile"}'], ['agent', 'HEAD', `${api}/rest/v1/barbers`], ['agent', 'POST', `${api}/rest/v1/rpc/get_managers`, ''],
     ['agent', 'POST', `${api}/auth/v1/factors/${id}/verify`, '{}', { aal: 'aal1' }], ['barber', 'POST', `${api}/auth/v1/logout?scope=local`],
   ]) assert.equal(decide(method, url, body, scope(role, changes)).allowed, true, `${role} ${method} ${url}`);
@@ -74,6 +74,16 @@ test('refuses operations that belong to another role', () => {
     ['manager', 'GET', `${api}/rest/v1/audit_logs`], ['manager', 'POST', `${api}/rest/v1/rpc/b_wallet`, '{"p_action":"status"}'], ['agent', 'POST', `${api}/rest/v1/rpc/subscription_billing`, '{"p_action":"detail"}'],
     ['agent', 'POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":"profile"}'], ['owner', 'GET', `${TEST_ORIGIN}/book`], ['constructor', 'GET', `${TEST_ORIGIN}/book`],
   ]) assert.equal(decide(method, url, body, scope(role)).allowed, false, `${role} ${method} ${url}`);
+});
+
+test('refuses the retired UPayments Function and keeps MyFatoorah reads to managers', () => {
+  for (const role of ['public', ...Object.keys(ROLES)]) {
+    for (const [url, body] of [
+      [`${TEST_ORIGIN}/test-api/upayments-subscription`, '{"action":"read"}'], [`${TEST_ORIGIN}/test-api/upayments-subscription`, '{"action":"start"}'],
+      [`${TEST_ORIGIN}/test-api/upayments-subscription`, '{"action":"check"}'], [`${api}/functions/v1/upayments-subscription`, '{"action":"read"}'],
+    ]) for (const changes of [{}, { signIn: true }]) assert.equal(decide('POST', url, body, scope(role, changes)).allowed, false, `${role} ${url} ${body}`);
+    assert.equal(decide('POST', `${TEST_ORIGIN}/test-api/myfatoorah-subscription`, '{"action":"read"}', scope(role)).allowed, role === 'manager', `${role} myfatoorah read`);
+  }
 });
 
 test('keeps staff accounts out of customer mode, which can create a profile', () => {
@@ -119,7 +129,7 @@ test('refuses gateway writes, unlisted Functions, routines, tables and account c
   for (const role of Object.keys(ROLES)) for (const [method, url, body] of [
     ['POST', `${TEST_ORIGIN}/test-api/customer-booking`, '{"action":"book"}'], ['POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":"password-change"}'], ['POST', `${TEST_ORIGIN}/test-api/customer-auth`, ''],
     ['POST', `${TEST_ORIGIN}/test-api/customer-auth`, 'not json'], ['POST', `${TEST_ORIGIN}/test-api/customer-auth`, '[]'], ['POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":["profile"]}'],
-    ['POST', `${TEST_ORIGIN}/test-api/account-tools`, '{"action":"revoke-session"}'], ['POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"send"}'], ['POST', `${TEST_ORIGIN}/test-api/upayments-subscription`, '{"action":"start"}'],
+    ['POST', `${TEST_ORIGIN}/test-api/account-tools`, '{"action":"revoke-session"}'], ['POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"send"}'],
     ['POST', `${TEST_ORIGIN}/test-api/myfatoorah-subscription`, '{"action":"check"}'], ['POST', `${TEST_ORIGIN}/test-api/admin-accounts`, '{"action":"invite"}'], ['POST', `${TEST_ORIGIN}/test-api/b-wallet`, '{"action":"status"}'],
     ['POST', `${TEST_ORIGIN}/test-api/constructor`, '{}'], ['GET', `${TEST_ORIGIN}/test-api/account-tools`], ['GET', `${TEST_ORIGIN}/test-inbox?format=json`], ['POST', `${TEST_ORIGIN}/book`],
     ['POST', `${api}/rest/v1/rpc/staff_save_booking`, '{}'], ['POST', `${api}/rest/v1/rpc/toString`, '{}'], ['POST', `${api}/rest/v1/rpc/manager_finances`, '{"p_action":"record"}'], ['POST', `${api}/rest/v1/rpc/manage_administrators`, '{"p_action":"disable"}'],
