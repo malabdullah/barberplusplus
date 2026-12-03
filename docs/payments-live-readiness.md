@@ -98,8 +98,13 @@ Known limits while paused:
 ### Approved bookings awaiting payment (owner decision 3)
 
 Test migration `ops/cloud-test/migrations/20261203090000_customer_payment_pause_hold.sql`
-(awaiting Codex review; not applied) with the rolled-back suite
-`ops/cloud-test/tests/customer-payment-pause-hold.sql`:
+with the rolled-back suite `ops/cloud-test/tests/customer-payment-pause-hold.sql`.
+Applied to hosted Test only (Codex receipt, 3 December 2026): the suite passed in a
+rolled-back transaction, then the migration was applied once as
+`customer_payment_pause_hold` with hosted ledger version `20261203083258` (the
+source filename is not the ledger version), taking the ledger from 260 to 261, and
+its SQL hash matched the reviewed file. Not applied to production; Live payments
+remain disabled.
 
 - **Short pause.** A booking's pay-by time does not lapse while customer
   payments are paused. When the pause ends it gets back the time it had left when
@@ -236,7 +241,8 @@ Nothing below needs Live access.
    (`npm run test:release:cloud`) and the existing wallet/booking SQL suites.
 3. **Pay at the shop.** Book a synthetic shop that allows pay at the shop: the
    booking completes with no payment step.
-4. **Pause hold migration.** After review, run the rolled-back suite
+4. **Pause hold migration.** Done on hosted Test, 3 December 2026 (see above). For
+   any future environment: after review, run the rolled-back suite
    `ops/cloud-test/tests/customer-payment-pause-hold.sql` against the migration
    in one transaction first, then apply
    `20261203090000_customer_payment_pause_hold.sql`.
