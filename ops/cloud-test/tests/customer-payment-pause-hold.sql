@@ -79,11 +79,11 @@ begin
  insert into payments_test.booking_attempts(id,capability_hash,account_checkout,shop_id,barber_id,appointment,hold_until,total_fils,rate_id,agreement_id,state,approved_booking,provider,session_id,next_check)
   select x.id,extensions.digest(gen_random_uuid()::text,'sha256'),true,shop,worker,tsrange(bk.date+bk.time,bk.date+bk.time+make_interval(mins=>bk.duration),'[)'),
    clock_timestamp()-interval '40 minutes',(bk.price*1000)::bigint,r.id,g.id,x.state,true,'myfatoorah',(1000000+x.n)::text,clock_timestamp()+interval '1 hour'
-  from (values(in_flight,'pending',1),(late_paid,'expired',2),(closed,'expired',3),(at_cutoff,'pending',4)) x(id,state,n)
+  from (values(in_flight,'pending',1),(late_paid,'expired',2),(closed,'expired',3)) x(id,state,n)
   join public.bookings bk on bk.id=x.id
   cross join lateral (select * from private.settlement_rates where shop_id=shop or shop_id is null order by shop_id nulls last,created_at desc limit 1) r
   cross join lateral (select * from private.settlement_agreements where shop_id=shop order by created_at desc limit 1) g;
- assert (select count(*)=4 from payments_test.booking_attempts where id in (in_flight,late_paid,closed,at_cutoff)), 'attempt fixtures';
+ assert (select count(*)=3 from payments_test.booking_attempts where id in (in_flight,late_paid,closed)), 'attempt fixtures';
  perform set_config('barber.b_wallet_operation',in_flight::text,true);
  update public.bookings set online_payment_due_at=clock_timestamp()-interval '35 minutes' where id=in_flight;
  perform set_config('barber.b_wallet_operation',late_paid::text,true);
@@ -109,6 +109,9 @@ begin
  perform payments_test.booking_with_wallet('failed',closed,'{}');
  assert (select status='cancelled' and online_payment_state='expired' from public.bookings where id=closed), 'provider-closed invoice releases';
  -- At the appointment cutoff with no answer: released and listed for review.
+ -- The booking moves to about 30 seconds from now first (the booking hold
+ -- guard refuses moving a booking that has an open attempt), then gets its
+ -- pending attempt for that new appointment.
  begin
   perform set_config('barber.b_wallet_operation',at_cutoff::text,true);
   update public.bookings set date=((clock_timestamp()+interval '30 seconds') at time zone 'Asia/Kuwait')::date,
@@ -116,6 +119,14 @@ begin
   assert found, 'cutoff fixture moved';
   perform set_config('barber.b_wallet_operation','',true);
  end;
+ insert into payments_test.booking_attempts(id,capability_hash,account_checkout,shop_id,barber_id,appointment,hold_until,total_fils,rate_id,agreement_id,state,approved_booking,provider,session_id,next_check)
+  select at_cutoff,extensions.digest(gen_random_uuid()::text,'sha256'),true,shop,worker,tsrange(bk.date+bk.time,bk.date+bk.time+make_interval(mins=>bk.duration),'[)'),
+   clock_timestamp()+interval '5 minutes',(bk.price*1000)::bigint,r.id,g.id,'pending',true,'myfatoorah','1000004',clock_timestamp()+interval '1 hour'
+  from public.bookings bk
+  cross join lateral (select * from private.settlement_rates where shop_id=shop or shop_id is null order by shop_id nulls last,created_at desc limit 1) r
+  cross join lateral (select * from private.settlement_agreements where shop_id=shop order by created_at desc limit 1) g
+  where bk.id=at_cutoff;
+ assert payments_test.payment_unresolved(at_cutoff), 'cutoff booking has an undecided payment';
  for i in 1..30 loop perform private.b_wallet_expire_approvals(); end loop;
  assert (select status='cancelled' from public.bookings where id=at_cutoff), 'released at the cutoff';
  assert (select attempt_state='pending' from payments_test.payment_release_review where booking_id=at_cutoff), 'cutoff release listed for review';
