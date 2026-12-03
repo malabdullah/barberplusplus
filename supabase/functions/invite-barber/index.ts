@@ -5,10 +5,11 @@ import { customerIdentity } from '../_shared/customer-session.ts';
 import { getAppUrl } from '../_shared/environment.ts';
 import { sendTestEmail } from '../customer-auth/test-mail.ts';
 import { createInviteHandler } from './handler.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const url=Deno.env.get('SUPABASE_URL') || '';
 const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',{auth:{persistSession:false,autoRefreshToken:false}});
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-Deno.serve(withCloudTestGateway(createInviteHandler({
+Deno.serve(withErrorReporting('invite-barber', withCloudTestGateway(createInviteHandler({
  appUrl:getAppUrl(),
  identity:token=>customerIdentity(admin,token),
  limit:async(key,max)=>{
@@ -36,4 +37,4 @@ Deno.serve(withCloudTestGateway(createInviteHandler({
   }),signal:AbortSignal.timeout(15000)});
   if(!result.ok)throw Error('EMAIL_DELIVERY_FAILED');
  },
-})));
+}))));

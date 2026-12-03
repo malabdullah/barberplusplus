@@ -171,3 +171,34 @@ test('native wallet marker is forwarded only to its gated functions', async () =
     assert.deepEqual(passed,[['1',null],[null,'1'],['1',null],[null,'1'],[null,null]]);
   } finally { globalThis.fetch=original; }
 });
+
+test('website error reports relay only to the configured Sentry project, behind the Test gate', async () => {
+  const dsn = 'https://0123456789abcdef0123456789abcdef@o123.ingest.de.sentry.io/456';
+  const report = (headerDsn, extra = '') => `${JSON.stringify({dsn:headerDsn,event_id:'a'.repeat(32)})}\n{"type":"event"}\n{"message":"boom"}${extra}`;
+  const authorization = login().headers.get('authorization');
+  const post = (body, headers = {}) => new Request(`${origin}/test-monitoring`,{method:'POST',body,headers:{authorization,...headers}});
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push({url, headers:options.headers, body:new TextDecoder().decode(options.body)});
+    return new Response('{}',{status:200});
+  };
+  try {
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body:report(dsn)}),{...env,SENTRY_DSN_WEB:dsn})).status,401);
+    assert.equal((await worker.fetch(post(report(dsn)),env)).status,404);
+    assert.equal((await worker.fetch(post(report(dsn)),{...env,SENTRY_DSN_WEB:'https://example.com/1'})).status,404);
+    const configured = {...env,SENTRY_DSN_WEB:dsn};
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{headers:{authorization}}),configured)).status,404);
+    assert.equal((await worker.fetch(post(report(dsn),{origin:'https://other.example.com'}),configured)).status,403);
+    assert.equal((await worker.fetch(post(report('https://ffffffffffffffffffffffffffffffff@o9.ingest.sentry.io/9')),configured)).status,403);
+    assert.equal((await worker.fetch(post('not json\n{}'),configured)).status,400);
+    assert.equal((await worker.fetch(post(report(dsn,'x'.repeat(300 * 1024))),configured)).status,413);
+    assert.equal(sent.length,0);
+    const response = await worker.fetch(post(report(dsn),{cookie:'barber_test_access=x','x-forwarded-for':'203.0.113.9'}),configured);
+    assert.equal(response.status,200);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].url,'https://o123.ingest.de.sentry.io/api/456/envelope/');
+    assert.deepEqual([...new Headers(sent[0].headers).keys()],['content-type']);
+    assert.equal(sent[0].body,report(dsn));
+  } finally { globalThis.fetch = original; }
+});

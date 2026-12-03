@@ -62,6 +62,12 @@ const pauseSetting = (payments, key) => {
   return payments[key] !== undefined && payments[key] !== false;
 };
 
+// Error reporting runs only on hosted Test. A missing or malformed address
+// turns it off instead of stopping the site from loading.
+const SENTRY_DSN = /^https:\/\/[0-9a-f]{32}@o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io\/\d+$/;
+const sentryDsn = (environment, value) => (environment === 'cloud-test'
+  && typeof value === 'string' && SENTRY_DSN.test(value.trim()) ? value.trim() : undefined);
+
 export const validateRuntimeConfig = (rawConfig) => {
   const environment = rawConfig?.environment?.trim();
   if (!ENVIRONMENTS.has(environment)) {
@@ -82,6 +88,7 @@ export const validateRuntimeConfig = (rawConfig) => {
     release: typeof rawConfig.release === 'string' && rawConfig.release.trim()
       ? rawConfig.release.trim()
       : 'local',
+    sentryDsn: sentryDsn(environment, rawConfig.sentryDsn),
     // Hosted Test pause switches. Only an explicit false (or no payments entry)
     // runs payments; anything else that is present pauses (fails closed).
     paymentsPaused: pauseSetting(rawConfig.payments, 'paused'),

@@ -20,6 +20,31 @@ async function equal(a, b) {
   return difference === 0;
 }
 
+// Test-only error reports from the website. The browser sends them here, behind
+// the Test gate, and this relay forwards them only to the configured Sentry
+// project, so visitors' addresses never reach Sentry and nobody can use the
+// gateway to send anything else.
+const SENTRY_DSN = /^https:\/\/([0-9a-f]{32})@(o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io)\/(\d+)$/;
+const MAX_REPORT_BYTES = 256 * 1024;
+async function relayErrorReport(request, env) {
+  const target = SENTRY_DSN.exec(env.SENTRY_DSN_WEB || '');
+  if (!target || request.method !== 'POST') return new Response('Not found', {status:404});
+  if (Number(request.headers.get('content-length') || 0) > MAX_REPORT_BYTES) return new Response('Too large', {status:413});
+  const body = new Uint8Array(await request.arrayBuffer());
+  if (body.length > MAX_REPORT_BYTES) return new Response('Too large', {status:413});
+  let header;
+  try {
+    const end = body.indexOf(10);
+    header = JSON.parse(new TextDecoder().decode(end === -1 ? body : body.subarray(0, end)));
+  } catch { return new Response('Bad report', {status:400}); }
+  if (header?.dsn !== env.SENTRY_DSN_WEB) return new Response('Unknown project', {status:403});
+  const [, , host, project] = target;
+  const response = await fetch(`https://${host}/api/${project}/envelope/`, {
+    method:'POST', body, headers:{'Content-Type':'application/x-sentry-envelope'}, signal:AbortSignal.timeout(10000),
+  }).catch(() => null);
+  return new Response(null, {status:response?.ok ? 200 : 502});
+}
+
 export default {
   async fetch(request, env) {
     if (!env.TEST_ACCESS_PASSWORD || !env.CLOUD_TEST_ACCESS_KEY) return new Response('Test setup is incomplete.', {status:503});
@@ -83,6 +108,9 @@ export default {
         method:request.method,headers,body:['GET','HEAD'].includes(request.method) ? undefined : request.body,
         redirect:'manual',signal:AbortSignal.timeout(25000),
       });
+    } else if (url.pathname === '/test-monitoring') {
+      if (request.headers.get('origin') && request.headers.get('origin') !== env.APP_URL) return new Response('Forbidden', {status:403});
+      response = await relayErrorReport(request, env);
     } else if (url.pathname === '/robots.txt') {
       response = new Response('User-agent: *\nDisallow: /\n');
     } else {

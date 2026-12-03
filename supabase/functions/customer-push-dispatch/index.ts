@@ -2,6 +2,7 @@ import 'jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2.89.0';
 import { apnsToken, sendAPNs } from './apns.ts';
 import { createBookingPushDispatcher } from './handler.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const admin = createClient(Deno.env.get('SUPABASE_URL') || '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', { auth: { persistSession: false, autoRefreshToken: false } });
 type Configuration = Awaited<ReturnType<Parameters<typeof createBookingPushDispatcher>[0]['configuration']>>;
 let cachedConfig: { value: Configuration; expires: number } | undefined;
@@ -12,7 +13,7 @@ async function configuration(): Promise<Configuration> {
   cachedConfig = { value: data, expires: Date.now() + 60000 };
   return data;
 }
-Deno.serve(createBookingPushDispatcher({
+Deno.serve(withErrorReporting('customer-push-dispatch', createBookingPushDispatcher({
   environment: Deno.env.get('APP_ENV') || '', appUrl: Deno.env.get('APP_URL') || '',
   publicUrl: Deno.env.get('CUSTOMER_PUBLIC_API_URL') || Deno.env.get('CUSTOMER_BOOKING_TEST_API_URL') || '',
   configuration,
@@ -32,4 +33,4 @@ Deno.serve(createBookingPushDispatcher({
   },
   providerToken: key => apnsToken(key.privateKey, key.keyId, key.teamId),
   send: (job, jwt, config) => sendAPNs(job, jwt, fetch, config),
-}));
+})));

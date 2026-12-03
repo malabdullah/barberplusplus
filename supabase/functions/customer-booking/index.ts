@@ -7,6 +7,7 @@ import { bookingMonth } from './statistics.ts';
 import { bookingRPC, recoveredServiceNames } from './native-compatibility.ts';
 import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
 import { bookingBackground, myfatoorahBooking, websiteBookingPayments } from './myfatoorah.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const admin = createClient(Deno.env.get('SUPABASE_URL') || '', secret, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -216,4 +217,4 @@ const background = bookingBackground({
     if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
   } : undefined,
 });
-Deno.serve(background);
+Deno.serve(withErrorReporting('customer-booking', background));

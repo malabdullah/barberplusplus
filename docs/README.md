@@ -21,6 +21,7 @@ contradictions instead of executing whichever instructions look easiest.
 - [Moving the workflow to another agent or machine](agent-portability.md)
 - [Barber++ environments](environments.md)
 - [Cloud Test](cloud-test.md)
+- [Error reporting (Sentry), hosted Test only](error-reporting.md)
 - [Production releases](deployment-runbook.md)
 - [Production backup and restoration](backup-restore.md)
 - [PR documentation maintenance](documentation-policy.md)

@@ -2,12 +2,13 @@ import 'jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2.89.0';
 import { customerIdentity } from '../_shared/customer-session.ts';
 import { createCustomerAnnouncementsHandler } from './handler.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const admin = createClient(
   Deno.env.get('SUPABASE_URL') || '',
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
-Deno.serve(createCustomerAnnouncementsHandler({
+Deno.serve(withErrorReporting('customer-announcements', createCustomerAnnouncementsHandler({
   environment: Deno.env.get('APP_ENV') || '',
   appUrl: Deno.env.get('APP_URL') || '',
   publicUrl: Deno.env.get('CUSTOMER_PUBLIC_API_URL') ||
@@ -29,4 +30,4 @@ Deno.serve(createCustomerAnnouncementsHandler({
     }
     return r.data;
   },
-}));
+})));

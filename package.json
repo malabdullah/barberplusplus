@@ -43,6 +43,7 @@
   "dependencies": {
     "@firebase/app": "0.16.5",
     "@firebase/auth": "1.13.9",
+    "@sentry/browser": "11.23.0",
     "@supabase/supabase-js": "^2.89.0",
     "date-fns": "^2.30.0",
     "dompurify": "3.4.17",

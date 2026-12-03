@@ -4,6 +4,7 @@ import { withCloudTestGateway } from '../_shared/test-boundary.ts';
 import { androidRuntime } from '../customer-auth/android-runtime.ts';
 import { createAndroidPushDispatcher } from './handler.ts';
 import { createFCMToken, sendFCM } from './fcm.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const url = Deno.env.get('SUPABASE_URL') || '';
 const configuration = { environment: Deno.env.get('APP_ENV') || '', appUrl: Deno.env.get('APP_URL') || '',
@@ -17,7 +18,7 @@ async function rpc(action: string, data: Record<string, unknown> = {}) {
   if (result.error) throw Error('ANDROID_PUSH_UNAVAILABLE');
   return result.data;
 }
-Deno.serve(withCloudTestGateway(createAndroidPushDispatcher({
+Deno.serve(withErrorReporting('customer-android-push-dispatch', withCloudTestGateway(createAndroidPushDispatcher({
   ...configuration,
   authorizeService: async token => {
     if (!runtime) return false;
@@ -36,4 +37,4 @@ Deno.serve(withCloudTestGateway(createAndroidPushDispatcher({
   validate: job => rpc('validate', { id: job.id, lease: job.lease }),
   finish: async (job, outcome) => { await rpc('finish', { id: job.id, lease: job.lease, ...outcome }); },
   token: createFCMToken(), send: (job, token, target) => sendFCM(job, token, fetch, target),
-})));
+}))));
