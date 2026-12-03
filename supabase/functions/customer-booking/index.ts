@@ -204,5 +204,14 @@ const web = createCustomerBookingHandler({
     return ['book', 'book-at-shop'].includes(action) ? { ...result.data, shareUrl: await bookingShareUrl(result.data.id) } : result.data;
   },
 });
-const background = bookingBackground({ myfatoorah, web });
+const background = bookingBackground({
+  myfatoorah,
+  web,
+  // Records a pause only; the operator ends it (docs/payments-live-readiness.md),
+  // so an old copy of this Function cannot flip it back and forth.
+  syncPause: shopPaymentPolicy && !payments.acceptsCustomer ? async () => {
+    const result = await admin.rpc('payments_test_sync_customer_pause', { p_paused: true });
+    if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
+  } : undefined,
+});
 Deno.serve(background);

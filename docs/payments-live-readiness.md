@@ -48,10 +48,21 @@ Codex prefers, they can be excluded from the Live bundle instead.
 
 ## Stopping new payments versus finishing old ones
 
-A pause (Test only, since Live never takes new payments) is set with the Function
-secret `PAYMENTS_PAUSE_NEW` and, optionally, a website built with
-`PAYMENTS_PAUSED=1` (`ops/cloud-test/assets.mjs`). Any value other than empty,
-`false` or `off` pauses, so a typo fails closed.
+A pause (Test only, since Live never takes new payments) is set with Function
+secrets. Any value other than empty, `false` or `off` pauses, so a typo fails
+closed. Owner decision 4 (3 December 2026): two separate switches plus one
+override.
+
+| Secret | Pauses |
+|---|---|
+| `PAYMENTS_PAUSE_CUSTOMER` | New customer payments: bookings (card, wallet, split, pay-after-approval) and B-Wallet top-ups |
+| `PAYMENTS_PAUSE_SUBSCRIPTIONS` | New subscription and extra-place checkouts |
+| `PAYMENTS_PAUSE_NEW` | Both (override) |
+
+Checks, reconciliation sweeps and refunds run under every combination. The
+website can be built to match with `PAYMENTS_PAUSED=1` (both), `customer` or
+`subscriptions` (`ops/cloud-test/assets.mjs`); without that, it follows the
+server's `paymentsPaused` replies.
 
 | Paused (refused before anything is held or created) | Never paused |
 |---|---|
@@ -67,15 +78,65 @@ or a top-up retried with the same id, gets the existing attempt back read-only
 (for example after a timeout where the invoice was created). Only a brand-new
 attempt is refused.
 
-Known limits while paused (see owner decisions):
+Shop payment policy stands during a pause (owner decision 2). A shop that
+allows pay at the shop still books that way. An online-only shop is never
+switched to cash: the customer sees "Online payment is temporarily unavailable.
+Please try again later." / "الدفع الإلكتروني غير متاح مؤقتاً. يرجى المحاولة لاحقاً."
+
+On the booking-return page, a server-reported pause hides "Resume payment" but
+keeps "Check payment status" (regression test in
+`src/components/Customer/BookingPaymentReturn.test.jsx`).
+
+Known limits while paused:
 - A subscription attempt still in `creating` (checkout never opened) stays
   unresolved until the pause ends, because finishing it would open a new invoice.
-- Online-only shops get the existing "shop changed its payment methods" message,
-  not the paused message.
 - Admin goodwill credits are controlled by the separate Test database flag
-  (`accept_new_payments`), not by `PAYMENTS_PAUSE_NEW`. They are not payments.
+  (`accept_new_payments`), not by the pause secrets. They are not payments.
 - The website hides "Resume payment" for an existing unpaid checkout; the
   MyFatoorah page itself stays payable until its expiry and is then reconciled.
+
+### Approved bookings awaiting payment (owner decision 3)
+
+Test migration `ops/cloud-test/migrations/20261203090000_customer_payment_pause_hold.sql`
+(awaiting Codex review; not applied) with the rolled-back suite
+`ops/cloud-test/tests/customer-payment-pause-hold.sql`:
+
+- **Short pause.** A booking's pay-by time does not lapse while customer
+  payments are paused. When the pause ends it gets back the time it had left when
+  the pause began. Example: 15 minutes left at the start of a 20-minute pause, so
+  15 minutes again after it. A booking approved during the pause keeps its own
+  full 30 minutes, counted from approval.
+- **Maximum hold: 60 minutes per booking**, counted from when its wait in the
+  pause began (the pause start, or its approval if later). After that it is
+  released, and ending the pause does not extend it. Whatever happens, a slot is
+  released one minute before the appointment, and a resumed pay-by time never
+  goes past that cutoff.
+- **In-flight payment first.** A slot whose checkout is creating, pending or
+  finalizing is not released until 10 minutes after its hold. During that time
+  the booking sweep reconciles the payment with MyFatoorah.
+- **No resurrection.** Released bookings are cancelled/expired and ending a
+  pause never touches them.
+
+How the database learns of the pause: while `PAYMENTS_PAUSE_CUSTOMER` or
+`PAYMENTS_PAUSE_NEW` is set, `customer-booking` records the pause through the
+service-role routine `payments_test_sync_customer_pause(true)` when it starts and
+after each booking sweep (a repeat keeps the first start time; a failure is
+logged and never blocks a reply). The Function never ends a pause, so an old
+copy still reading the secret cannot flip it back and forth. Pause runbook:
+
+1. Set the secret. Then run `select public.payments_test_sync_customer_pause(true);`
+   with the service role (the Function also records it, but only when it starts
+   or sweeps).
+2. To end it, unset the secret, then run
+   `select public.payments_test_sync_customer_pause(false);`. The reply shows how
+   many bookings got their time back (`resumed`) and any that could not be
+   updated (`skipped`, normally 0).
+
+If step 2's database call is forgotten, nothing is held forever: each booking is
+still released at its 60-minute maximum, and a booking approved later is held at
+most 60 minutes from its approval. Until the call is made, a customer whose
+pay-by time passed during the pause cannot pay yet (the checkout says the window
+closed), so make the call straight after unsetting the secret.
 
 While paused, `slots` reports `online_payment`, `wallet_payment` and
 `approval_payment` as false, so the website offers pay at the shop where the shop
@@ -96,9 +157,13 @@ branch does not change them.
 - Card-only cancellation keeps the customer's refund choice. With original-method
   refund, MyFatoorah receives one refund request against the original payment.
 
-The two newest Test migrations (`20261202160000_myfatoorah_wallet`,
-`20261202170000_remove_upayments`) are still awaiting Codex's review and are not
-applied on Test as of this note.
+The two Test migrations `20261202160000_myfatoorah_wallet` and
+`20261202170000_remove_upayments` were applied on hosted Test on 2 December 2026.
+The project's migration ledger records them as `20261202173325` and
+`20261202173352`, and the source SQL hashes match the release receipt (receipt
+SHA-256 `b8b468efc4043eaa765b0ee4fa7855fef989010ca7ac877a6cb9bc69794f52f0`).
+Codex should verify those ledger entries against the receipt and must not replay
+them under their file names.
 
 ## How Codex can verify on Test
 
@@ -115,18 +180,25 @@ Nothing below needs Live access.
    (`npm run test:release:cloud`) and the existing wallet/booking SQL suites.
 3. **Pay at the shop.** Book a synthetic shop that allows pay at the shop: the
    booking completes with no payment step.
-4. **Pause window (optional, short, reversible).** This does pause new sandbox
-   payments while it runs, so agree a window first. Set `PAYMENTS_PAUSE_NEW=true`
-   on the Test project and confirm:
+4. **Pause hold migration.** After review, apply
+   `20261203090000_customer_payment_pause_hold.sql` and run
+   `ops/cloud-test/tests/customer-payment-pause-hold.sql` (rolled back).
+5. **Pause window (optional, short, reversible).** This does pause new sandbox
+   payments while it runs, so agree a window first. Try each switch in turn:
+   `PAYMENTS_PAUSE_CUSTOMER`, then `PAYMENTS_PAUSE_SUBSCRIPTIONS`, then
+   `PAYMENTS_PAUSE_NEW`, and confirm:
    - `slots` for an enrolled shop reports no online, wallet or approval payment;
    - `online-start` answers 409 `PAYMENTS_PAUSED` and creates no attempt;
    - B-Wallet `start` answers 403 `WALLET_DISABLED` and creates no top-up;
    - subscription `start` answers 409 `PAYMENTS_PAUSED`;
    - an existing pending top-up or booking payment still resolves through `check`
      and the sweep, and a cancelled paid booking still gets its one refund;
-   - pay at the shop still books.
+   - pay at the shop still books, and an online-only shop shows the paused message;
+   - with only one switch set, the other kind of payment still starts;
+   - `select paused_since from payments_test.customer_pause` is set while
+     customer payments are paused and cleared afterwards.
    Then unset the secret and repeat step 2's quick checks.
-5. **Live-like website without touching Test.** The Live website rules are
+6. **Live-like website without touching Test.** The Live website rules are
    covered by the unit tests in step 1 (production config: Soon row, no payment
    options). A deployed Live check belongs to the owner-approved Live release.
 
@@ -134,15 +206,19 @@ Nothing below needs Live access.
 
 - Website and Functions: redeploy the previous artifacts. No customer write is
   lost, because this change adds no production data.
-- Test pause: unset `PAYMENTS_PAUSE_NEW` (and rebuild the website without
-  `PAYMENTS_PAUSED`). Pending attempts are untouched by the pause.
+- Test pause: unset the pause secrets (and rebuild the website without
+  `PAYMENTS_PAUSED`), then run `select public.payments_test_sync_customer_pause(false)`.
+  Pending attempts are untouched by the pause.
+- Pause-hold migration: restore the previous `private.b_wallet_expire_approvals`
+  body and drop `payments_test.customer_pause`, `payments_test.awaiting_release_due`,
+  `payments_test.sync_customer_pause` and its public wrapper. No data moves.
 - No SQL to undo on Live.
 
 ## Release plan (short)
 
 1. Codex reviews this draft PR.
 2. Codex deploys the branch to hosted Test; Claude runs the strict release check.
-3. Optional Test pause window (step 4 above).
+3. Codex applies the pause-hold migration on Test; optional pause window (steps 4 and 5).
 4. Owner approves the merge to `main`. Because `main` releases to Live
    automatically, that approval is also the Live deployment approval for this
    payments-off code.
@@ -155,16 +231,17 @@ production database release for the wallet and payment objects; a Live
 MyFatoorah configuration path (Live API and key, never the sandbox); MyFatoorah
 merchant approval; and an owner-approved small real payment and refund.
 
-## Owner decisions
+## Owner decisions (agreed 3 December 2026, relayed by Codex)
 
-1. **Production database for payments.** Build the reviewed production version
-   of the wallet and payment tables now, or after MyFatoorah approves the merchant
-   account? Nothing can be switched on Live without it.
-2. **Online-only shops during a pause.** Today they cannot take online bookings
-   while paused (customers are told online payment is unavailable). Alternative:
-   let them accept pay at the shop until the pause ends.
-3. **Approved bookings awaiting payment when a pause starts.** They cannot pay
-   during the pause and lapse at their pay-by time. Alternative: extend their
-   pay-by time when the pause ends.
-4. **Subscriptions in the same pause.** Currently one switch also stops new
-   subscription checkouts. Alternative: a separate switch.
+1. **Production database for payments.** Prepare the production design now as a
+   separate reviewable change, rehearsed with synthetic data only. Install and
+   activate it later, after MyFatoorah merchant approval. Not part of this PR.
+2. **During a pause each shop's payment policy stands.** Online-only shops show
+   the "temporarily unavailable, try again later" message and are never switched
+   to cash. Done in this PR.
+3. **Approved bookings awaiting payment keep their remaining time** across a
+   short pause, capped at the appointment, with a 60-minute maximum hold; an
+   in-flight payment is reconciled first; a released slot is never resurrected.
+   Done in this PR (Test migration awaiting review).
+4. **Separate switches** for customer payments and subscription payments, plus
+   one override. Done in this PR.

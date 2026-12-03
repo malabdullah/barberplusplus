@@ -159,6 +159,25 @@ Deno.test('booking sweep runs the MyFatoorah check on its own and keeps other pa
   assert.equal(await (await onlyMf(sweep('/customer-booking/old/sweep'))).text(), 'web');
   assert.equal((await bookingBackground({ web })(sweep())).status, 404);
 });
+Deno.test('booking sweep records the payment pause at start and after each sweep, and a failed record never blocks', async () => {
+  const secret = 'b'.repeat(64); let synced = 0;
+  const sweep = (headers: Record<string, string> = { 'x-booking-sweep': secret }) =>
+    new Request('https://example.test/functions/v1' + bookingSweepPath, { method: 'POST', headers });
+  const web = () => Promise.resolve(new Response('web'));
+  const background = bookingBackground({ myfatoorah: { sweep: () => Promise.resolve() }, web, syncPause: () => { synced++; return Promise.resolve(); } });
+  assert.equal(synced, 1);
+  assert.equal((await background(sweep())).status, 204);
+  assert.equal(synced, 2);
+  assert.equal((await background(sweep({}))).status, 401);
+  assert.equal(await (await background(new Request('https://example.test/functions/v1/customer-booking'))).text(), 'web');
+  assert.equal(synced, 2);
+  const failingSweep = bookingBackground({ myfatoorah: { sweep: () => Promise.reject(Error('timeout')) }, web, syncPause: () => { synced++; return Promise.resolve(); } });
+  assert.equal((await failingSweep(sweep())).status, 503);
+  assert.equal(synced, 3);
+  const brokenSync = bookingBackground({ myfatoorah: { sweep: () => Promise.resolve() }, web, syncPause: () => Promise.reject(Error('PGRST202 missing')) });
+  assert.equal((await brokenSync(sweep())).status, 204);
+  await new Promise(resolve => setTimeout(resolve, 0));
+});
 Deno.test('Gateway parity: cancelled bank transaction remains retryable on its pending MyFatoorah invoice', async () => {
   const f=fixture({cancelled:true});await f.adapter.start({id},capability);
   const result=await f.adapter.check(capability);

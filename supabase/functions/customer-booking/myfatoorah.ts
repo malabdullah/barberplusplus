@@ -193,7 +193,14 @@ export const bookingSweepPath = '/customer-booking/payments/sweep';
 export function bookingBackground(deps: {
   myfatoorah?: { sweep: (secret: string) => Promise<void> };
   web: (req: Request) => Promise<Response>;
+  // Records that new customer payments are paused, so the database holds
+  // approved bookings' pay-by time during a short pause. Never blocks a reply.
+  syncPause?: () => Promise<void>;
 }) {
+  const syncPause = () => {
+    if (deps.syncPause) deps.syncPause().catch(() => console.error('payment pause record failed'));
+  };
+  syncPause();
   return async (req: Request) => {
     if (!new URL(req.url).pathname.endsWith(bookingSweepPath)) return deps.web(req);
     if (req.method !== 'POST') return new Response(null, { status: 405 });
@@ -202,6 +209,7 @@ export function bookingBackground(deps: {
     if (!deps.myfatoorah) return new Response(null, { status: 404 });
     try { await deps.myfatoorah.sweep(secret); }
     catch (error) { return new Response(null, { status: error instanceof Error && error.message.includes('FORBIDDEN') ? 403 : 503 }); }
+    syncPause();
     return new Response(null, { status: 204 });
   };
 }
