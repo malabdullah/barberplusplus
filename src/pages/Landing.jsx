@@ -25,6 +25,7 @@ export default function Landing() {
         <div className="lp-hero-copy">
           <h1 id="hero-title">{tr('titleStart')}<br />{tr('titleEnd')}</h1>
           <p>{tr('intro')}</p>
+          <p className="lp-marketplace-statement">{tr('marketplaceStatement')}</p>
           <Link to="/book" className="lp-button lp-button-primary">{t('publicNav.book')}<ArrowRight size={20} aria-hidden="true" /></Link>
         </div>
       </div>
