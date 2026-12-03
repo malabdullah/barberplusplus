@@ -1,8 +1,9 @@
-import SubscriptionInvoices from '../components/Subscriptions/SubscriptionInvoices';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import SubscriptionInvoices from '../components/Subscriptions/SubscriptionInvoices';
+import MyFatoorahTestCheckout, { showMyFatoorahTest } from '../components/Subscriptions/MyFatoorahTestCheckout';
 import { useApp } from '../context/AppContext';
 import { billingWriteIntent, subscriptionRpc } from '../services/subscriptionBilling.service';
 import { previewFixedFils } from '../utils/subscriptionPreview';
@@ -39,6 +40,7 @@ const freshCode = { code: '', kind: 'percent', value: '20', eligibility: 'monthl
 
 export default function SubscriptionBilling({ admin = false, codesOnly = false }) {
   const { businessId } = useParams();
+  const [paymentReturn] = useState(() => showMyFatoorahTest && new URLSearchParams(window.location.search).get('myfatoorah')?.split('?')[0] === 'return');
   const { user, theme, language } = useApp();
   const { t } = useTranslation();
   const bp = (key, options) => t(`billingPreview.${key}`, options);
@@ -46,6 +48,7 @@ export default function SubscriptionBilling({ admin = false, codesOnly = false }
   const fb = (key, options) => t(`subscriptionFoundation.${key}`, options);
   const [rows, setRows] = useState([]);
   const [detail, setDetail] = useState(null);
+  const [paymentBusiness, setPaymentBusiness] = useState(null);
   const [selectedId, setSelectedId] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -56,6 +59,7 @@ export default function SubscriptionBilling({ admin = false, codesOnly = false }
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const refreshBilling = useCallback(() => setRefresh(value => value + 1), []);
   const [dialog, setDialog] = useState(null);
   const [target, setTarget] = useState(null);
   const [reason, setReason] = useState('');
@@ -207,10 +211,12 @@ export default function SubscriptionBilling({ admin = false, codesOnly = false }
             {detail.canManage
               ? <button type="button" className="billing-primary" onClick={() => { setFrequency(detail.nextFrequency || detail.frequency); setRenewal(detail.renewalRequested); open('preferences'); }}>{bp('manageSubscription')}</button>
               : <span>{fb('managedBy', { name: detail.managerName })}</span>}
-            <p>{fb('paymentsUnavailable')}</p>
+            {paymentBusiness !== detail.id && <p>{fb('paymentsUnavailable')}</p>}
           </div>
         </section>
-        <div className="manager-billing-disclosures" key={detail.id}>
+        {showMyFatoorahTest && detail.canManage && <MyFatoorahTestCheckout key={`myfatoorah:${detail.id}`}
+          business={detail} date={date} money={money} returnPending={paymentReturn} onEligible={setPaymentBusiness} onPaid={refreshBilling}/>}
+        <div className="manager-billing-disclosures" key={`disclosures:${detail.id}`}>
           <BillingDisclosure title={sp('calculator')}>
             <form className="subscription-form manager-billing-estimate" onSubmit={estimate}>
               <label className="subscription-field">{bp('billingFrequency')}

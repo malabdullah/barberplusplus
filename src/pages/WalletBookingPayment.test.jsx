@@ -1,0 +1,102 @@
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { I18nextProvider } from 'react-i18next';
+import i18next from 'i18next';
+import en from '../i18n/locales/en.json';
+
+const runtime = vi.hoisted(() => ({ onlinePaymentsEnabled: true }));
+vi.mock('../lib/runtimeConfig', () => runtime);
+const wallet = vi.hoisted(() => ({ view: vi.fn(), pay: vi.fn() }));
+vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: { id: 'c1' }, loading: false }) }));
+vi.mock('../services/bWallet.service', () => ({
+  walletAmountFils: () => null,
+  walletBooking: (...args) => wallet.view(...args),
+  walletRpc: () => Promise.resolve({ balanceFils: '0' }),
+}));
+vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { payApproved: (...args) => wallet.pay(...args) } }));
+vi.mock('../components/Customer/BookingPaymentReturn', () => ({
+  clearPendingPayment: vi.fn(), savePendingPayment: vi.fn(), onlinePaymentLink: () => '',
+}));
+import WalletBookingPayment from './WalletBookingPayment';
+
+const booking = '33333333-3333-4333-8333-333333333333';
+const past = () => new Date(Date.now() - 5 * 60000).toISOString();
+const future = () => new Date(Date.now() + 15 * 60000).toISOString();
+const view = extra => ({ state: 'awaiting_payment', payBy: future(), totalFils: '5000', held: false, checkingPayment: false, paymentsPaused: false, ...extra });
+const text = en.bWallet;
+let i18n;
+beforeEach(async () => {
+  runtime.onlinePaymentsEnabled = true; wallet.view.mockReset(); wallet.pay.mockReset();
+  i18n = i18next.createInstance(); await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+const mount = () => render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[`/wallet/pay?booking=${booking}`]}>
+  <WalletBookingPayment /></MemoryRouter></I18nextProvider>);
+
+it('offers Pay now while the booking is payable and payments run', async () => {
+  wallet.view.mockResolvedValue(view());
+  mount();
+  expect(await screen.findByRole('button', { name: text.payNow })).toBeInTheDocument();
+});
+
+it('does not call a booking expired when its pay-by passed while the server holds it during a pause', async () => {
+  wallet.view.mockResolvedValue(view({ payBy: past(), held: true, paymentsPaused: true }));
+  mount();
+  expect(await screen.findByText(text.paymentsPaused)).toBeInTheDocument();
+  expect(screen.queryByText(text.holdExpired)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: text.payNow })).not.toBeInTheDocument();
+});
+
+it('explains a held booking whose payment the provider is still confirming', async () => {
+  wallet.view.mockResolvedValue(view({ payBy: past(), held: true, checkingPayment: true }));
+  mount();
+  expect(await screen.findByText(text.paymentHeld)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: text.payNow })).not.toBeInTheDocument();
+});
+
+it('still lets the customer go back to an open checkout before the pay-by time', async () => {
+  wallet.view.mockResolvedValue(view({ checkingPayment: true }));
+  mount();
+  expect(await screen.findByRole('button', { name: text.payNow })).toBeInTheDocument();
+});
+
+it('shows a booking past its pay-by time that the server is not holding as expired', async () => {
+  wallet.view.mockResolvedValue(view({ payBy: past() }));
+  mount();
+  expect(await screen.findByText(text.holdExpired)).toBeInTheDocument();
+});
+
+it('hides Pay now before the deadline during a server-only pause, then offers it again when the pause ends', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  wallet.view.mockResolvedValue(view({ paymentsPaused: true }));
+  mount();
+  expect(await screen.findByText(text.paymentsPaused)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: text.payNow })).not.toBeInTheDocument();
+  wallet.view.mockResolvedValue(view());
+  await act(async () => {});
+  await act(async () => { vi.advanceTimersByTime(30000); });
+  expect(await screen.findByRole('button', { name: text.payNow })).toBeInTheDocument();
+});
+
+it('trusts a refusal from the payment service over the booking view, then offers Pay again', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  wallet.view.mockResolvedValue(view());
+  wallet.pay.mockRejectedValue(new Error('PAYMENTS_PAUSED'));
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: text.payNow }));
+  expect(await screen.findByText(text.paymentsPaused)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await act(async () => {});
+  await act(async () => { vi.advanceTimersByTime(30000); });
+  expect(screen.getByText(text.paymentsPaused)).toBeInTheDocument();
+  await act(async () => { vi.advanceTimersByTime(100000); });
+  expect(await screen.findByRole('button', { name: text.payNow })).toBeInTheDocument();
+});
+
+it('shows a released booking as expired', async () => {
+  wallet.view.mockResolvedValue(view({ state: 'expired', payBy: past() }));
+  mount();
+  expect(await screen.findByText(text.holdExpired)).toBeInTheDocument();
+});

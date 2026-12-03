@@ -23,6 +23,7 @@ import { BARBER_DEFAULT_SCHEDULE } from '../constants/time';
 import { resolveTheme } from '../utils/theme';
 import { getLogSessionId } from '../utils/sessionLogId';
 import CompleteBookingDialog from '../components/BookingPolicy/CompleteBookingDialog';
+import { walletTestEnvironment } from '../lib/runtimeConfig';
 
 const AppContext = createContext(null);
 
@@ -961,8 +962,11 @@ export function AppProvider({ children }) {
       return promise;
     }
     try {
+      // The atomic confirmation path belongs to the Test payment pilot; Live keeps its released path.
+      const statusOnlyConfirmation = walletTestEnvironment && updates.status === 'confirmed' && Object.keys(updates).length === 1;
+      const branch = statusOnlyConfirmation ? {} : { branchId: updates.branchId || bookings.find(booking => booking.id === bookingId)?.branchId };
       const updated = await (updates.customerName !== undefined ? bookingsService.saveAppointment : bookingsService.update)(bookingId, {
-        branchId: updates.branchId || bookings.find(booking => booking.id === bookingId)?.branchId,
+        ...branch,
         ...updates,
         modifiedByType: userRole,
         modifiedByUserId: user?.id,

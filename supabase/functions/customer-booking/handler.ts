@@ -1,6 +1,8 @@
 import { customerRuntime } from '../_shared/customer-runtime.ts';
+import { requestsNativeWallet } from '../_shared/native-wallet-test.ts';
 import type { GooglePhoneConfig } from './google-phone.ts';
 type Body = Record<string, unknown>;
+type PaymentAttempt = { id: string; state: string; accountSaved: boolean };
 type Dependencies = {
   environment: string;
   productionEnabled?: boolean;
@@ -24,6 +26,17 @@ type Dependencies = {
   close?: (id: string) => Promise<{ found: boolean; closed: boolean }>;
   recover?: (proof: Proof) => Promise<Record<string, unknown> | null>;
   booking: (action: string, data: Body) => Promise<unknown>;
+  shopPaymentPolicy?: boolean;
+  paymentPilot?: {
+    // New payments are paused (checks, reconciliation and refunds continue).
+    paused?: boolean;
+    start: (data: Body, capability: string, walletFils?: number, native?: boolean) => Promise<unknown>;
+    check: (capability: string, identity?: Body) => Promise<PaymentAttempt | null>;
+    requestApproval?: (data: Body) => Promise<unknown>;
+    approvalCheckout?: (id: string, capability: string, walletFils: number, identity: Body, language: string, native?: boolean) => Promise<unknown>;
+    slots: (data: Body) => Promise<unknown>;
+  };
+  websitePaymentPilot?: Dependencies['paymentPilot'];
 };
 type Proof = { purpose: string; id: string; name: string; phone: string; country_code: string; expires: number; user_id?: string; session_id?: string; code?: string; phone_verified?: boolean; email?: string; guest_contact?: 'email'; account_contact?: 'email'; language?: string };
 const encoder = new TextEncoder();
@@ -31,6 +44,10 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const patterns: Record<string, RegExp> = { '+965': /^[569]\d{7}$/, '+966': /^5\d{8}$/, '+971': /^5\d{8}$/, '+973': /^\d{8}$/, '+974': /^[3567]\d{7}$/, '+968': /^[79]\d{7}$/ };
 const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const decode = (value: string) => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+
+function proofWalletAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 1000000000;
+}
 
 export function createCustomerBookingHandler(deps: Dependencies) {
   const runtime = customerRuntime(deps);
@@ -65,12 +82,13 @@ export function createCustomerBookingHandler(deps: Dependencies) {
     // traffic and environments without explicit phone settings stay compatible.
     const configuredPhone = deps.environment === 'cloud-test' && req.headers.get('x-barber-test-web') !== '1' ? undefined : deps.phone;
     const originAllowed = await runtime.allows(req);
-    const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Vary': 'Origin', 'Access-Control-Allow-Origin': originAllowed && origin ? origin : deps.appUrl, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+    const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Vary': 'Origin', 'Access-Control-Allow-Origin': originAllowed && origin ? origin : deps.appUrl, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-barber-native-wallet', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
     const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers });
     if (!enabled) return reply(404, { error: 'NOT_AVAILABLE' });
     if (!originAllowed) return reply(403, { error: 'FORBIDDEN' });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (req.method !== 'POST') return reply(405, { error: 'INVALID_REQUEST' });
+    let pausedPilot = false;
     try {
       const reader = req.body?.getReader();
       if (!reader) return reply(400, { error: 'INVALID_REQUEST' });
@@ -85,6 +103,56 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       let body: Body;
       try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return reply(400, { error: 'INVALID_REQUEST' }); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return reply(400, { error: 'INVALID_REQUEST' });
+      const testWebsite = req.headers.get('x-barber-test-web') === '1';
+      // The version marker opts in to Test behavior after the existing Test
+      // gate has authenticated the request. It grants no account access.
+      const nativeWallet = !testWebsite && deps.environment === 'cloud-test'
+        && deps.shopPaymentPolicy === true && requestsNativeWallet(req);
+      const paymentClient = testWebsite || nativeWallet;
+      const pilot = testWebsite ? deps.websitePaymentPilot : nativeWallet ? deps.paymentPilot : undefined;
+      pausedPilot = pilot?.paused === true;
+      const applyShopPolicy = paymentClient && deps.shopPaymentPolicy;
+      const online = body.action === 'online-start';
+      const requestApproval = body.action === 'online-request-approval';
+      if (body.action === 'online-approval-checkout') {
+        if (!pilot?.approvalCheckout) return reply(404, { error:'NOT_AVAILABLE' });
+        if (!uuid.test(String(body.bookingId)) || !uuid.test(String(body.capability)) || !proofWalletAmount(body.walletFils)) {
+          return reply(400, { error:'WALLET_INVALID' });
+        }
+        const bearer = req.headers.get('authorization')?.replace(/^Bearer /i, '') || '';
+        const owner = bearer && deps.customer ? await deps.customer(bearer) : null;
+        if (!owner) return reply(401, { error:'AUTH_REQUIRED' });
+        return reply(200, { attempt: await pilot.approvalCheckout(String(body.bookingId), String(body.capability), body.walletFils,
+          { account_user_id:owner.id, session_id:owner.session_id }, body.language === 'ar' ? 'ar' : 'en', nativeWallet || undefined) });
+      }
+      if (requestApproval) {
+        if (!pilot?.requestApproval) return reply(404, { error:'NOT_AVAILABLE' });
+        body.action = 'book';
+      }
+      if (online || body.action === 'online-check') {
+        if (!pilot) return reply(404, { error: 'NOT_AVAILABLE' });
+        if (typeof body.capability !== 'string' || !uuid.test(body.capability)) return reply(400, { error: 'INVALID_REQUEST' });
+        if (!online) {
+          const bearer = req.headers.get('authorization')?.replace(/^Bearer /i, '') || '';
+          const owner = bearer && deps.customer ? await deps.customer(bearer) : null;
+          if (nativeWallet && !owner) return reply(401, { error: 'AUTH_REQUIRED' });
+          const attempt = await pilot.check(body.capability, owner ? { account_user_id:owner.id, session_id:owner.session_id } : {});
+          const paymentsPaused = pilot.paused === true;
+          if (attempt?.state !== 'paid' || !deps.recover) return reply(200, { attempt, ...(paymentsPaused ? { paymentsPaused } : {}) });
+          // Only the unguessable, hashed browser capability grants receipt access.
+          const receipt = await deps.recover({ purpose: 'receipt', id: attempt.id, name: '', phone: '', country_code: '', expires: 0 });
+          if (!receipt) throw Error('UPAYMENTS_CHECK_UNAVAILABLE');
+          const { receiptEmail, ...publicReceipt } = receipt;
+          const expires = Date.parse(String(receipt.created_at)) + 60 * 60_000;
+          const claimToken = !attempt.accountSaved && typeof receiptEmail === 'string' && expires > Date.now()
+            ? await sign({ purpose: 'receipt', id: attempt.id, name: '', phone: '', country_code: '', expires,
+              guest_contact: 'email', email: receiptEmail })
+            : undefined;
+          return reply(200, { attempt, receipt: { ...publicReceipt, accountSaved: attempt.accountSaved, paidOnline: true, claimToken } });
+        }
+        // Reuse the standard booking proof, expected-price and selection checks.
+        body.action = 'book';
+      }
       // Recovery capabilities remain valid across policy switches. New proof and
       // booking requests always read the authoritative policy; errors fail closed.
       const policyActions = ['phone-config', 'phone-start', 'phone-confirm', 'account-proof', 'guest-proof', 'book', 'claim-booking'];
@@ -107,8 +175,9 @@ export function createCustomerBookingHandler(deps: Dependencies) {
           if (!result.found) throw Error('Resolution unavailable');
         }
         if (!deps.recover) throw Error('Recovery unavailable');
-        const receipt = await deps.recover(proof);
-        if (!receipt) return reply(200, { found: false });
+        const recovery = await deps.recover(proof);
+        const { receiptEmail: _receiptEmail, ...receipt } = recovery || {};
+        if (!recovery) return reply(200, { found: false });
         const expires = Date.parse(String(receipt.created_at)) + 60 * 60_000;
         const claimToken = !proof.user_id && expires > Date.now()
           ? await sign({ ...proof, purpose: 'receipt', expires }) : undefined;
@@ -317,14 +386,31 @@ export function createCustomerBookingHandler(deps: Dependencies) {
         if (proof.guest_contact === 'email') Object.assign(data, { guest_contact:'email',email:proof.email,language:proof.language });
         else data.language = body.language === 'ar' ? 'ar' : 'en';
       }
+      if (requestApproval) {
+        if (!data.account_user_id || !pilot?.requestApproval) return reply(401, { error:'AUTH_REQUIRED' });
+        return reply(200, { attempt: await pilot.requestApproval(data) });
+      }
+      if (online && pilot) {
+        if (nativeWallet && !data.account_user_id) return reply(401, { error: 'AUTH_REQUIRED' });
+        if ((nativeWallet || body.walletFils !== undefined) && (!proofWalletAmount(body.walletFils) || !data.account_user_id)) {
+          return reply(400, { error:'WALLET_INVALID' });
+        }
+        return reply(200, { attempt: await pilot.start(data, String(body.capability), body.walletFils as number | undefined, nativeWallet || undefined) });
+      }
+      if (body.action === 'slots' && pilot) return reply(200, await pilot.slots(data));
+      if (applyShopPolicy && !pilot && body.action === 'slots') {
+        const quote = await deps.booking('shop-payment-slots', data) as Body;
+        return reply(200, { ...quote, online_payment: false, wallet_payment: false });
+      }
+      const bookingAction = (pilot || applyShopPolicy) && body.action === 'book' ? 'book-at-shop' : String(body.action);
       let result;
-      try { result = await deps.booking(String(body.action), data); }
+      try { result = await deps.booking(bookingAction, data); }
       catch (failure) {
         // These SQLSTATEs guarantee transaction rollback. Retry the entire RPC
         // once with the same signed booking ID; other errors remain unchanged.
         // https://www.postgresql.org/docs/16/mvcc-serialization-failure-handling.html
         if (body.action !== 'book' || !(failure instanceof Error) || !/^(40P01|40001)\b/.test(failure.message)) throw failure;
-        result = await deps.booking('book', data);
+        result = await deps.booking(bookingAction, data);
       }
       if (body.action === 'book') {
         const proof = await verify(body.verification, 'verified');
@@ -347,10 +433,19 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       if (packageFailure) return reply(409, { error: packageFailure });
       if (/BILLING_BOOKING_UNAVAILABLE/.test(message)) return reply(409, { error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' });
       if (/SELF_BOOKING_NOT_ALLOWED/.test(message)) return reply(409, { error: 'SELF_BOOKING_NOT_ALLOWED' });
+      // During a pause an online-only shop refuses pay at the shop; say that
+      // online payment is paused rather than that the shop changed its methods.
+      if (/SHOP_PAYMENT_CHANGED/.test(message)) return reply(409, { error: pausedPilot ? 'PAYMENTS_PAUSED' : 'SHOP_PAYMENT_CHANGED' });
+      if (message === 'PAYMENTS_PAUSED') return reply(409, { error: 'PAYMENTS_PAUSED' });
       if (/BOOKING_POLICY_CHANGED/.test(message)) return reply(409, { error: 'BOOKING_POLICY_CHANGED' });
       if (message === 'PHONE_RATE_LIMIT') return reply(429, { error: message });
       if (message === 'PHONE_UNAVAILABLE') return reply(503, { error: message });
       if (/ATTEMPT_CLOSED/.test(message)) return reply(409, { error: 'ATTEMPT_CLOSED' });
+      const walletError = message.match(/WALLET_(?:INVALID|DISABLED|FORBIDDEN|INSUFFICIENT_BALANCE|HOLD_EXPIRED|PAYMENT_WINDOW_CLOSED|RETRY_CHANGED)/)?.[0];
+      if (walletError) return reply(walletError === 'WALLET_FORBIDDEN' ? 403 : 409, { error: walletError });
+      if (/UPAYMENTS_NOT_AVAILABLE/.test(message)) return reply(409, { error: 'UPAYMENTS_NOT_AVAILABLE' });
+      if (/UPAYMENTS_FORBIDDEN/.test(message)) return reply(403, { error: 'FORBIDDEN' });
+      if (/UPAYMENTS_/.test(message)) return reply(503, { error: 'UPAYMENTS_CHECK_UNAVAILABLE' });
       if (/PRICE_CHANGED/.test(message)) return reply(409, { error: 'PRICE_CHANGED' });
       if (/PHONE_IN_USE|23505.*customers_phone_unique/.test(message)) return reply(409, { error: 'PHONE_IN_USE' });
       if (/SLOT_UNAVAILABLE|overlapping|Booking conflict|23P01/.test(message)) return reply(409, { error: 'SLOT_UNAVAILABLE' });
