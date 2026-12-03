@@ -1,7 +1,8 @@
-// Test-only error reports from Edge Functions to Sentry, without an SDK.
+// Error reports from Edge Functions to Sentry, without an SDK.
 //
-// Reporting runs only when APP_ENV is cloud-test and SENTRY_DSN_FUNCTIONS holds
-// a Sentry address; everywhere else (Live included) the wrapper only passes the
+// Reporting runs only when APP_ENV is cloud-test (labelled "test") or
+// production (labelled "production") and SENTRY_DSN_FUNCTIONS holds a Sentry
+// address; anywhere else, or without an address, the wrapper only passes the
 // request through. A report holds the function name, the method, the URL path,
 // the error type, a scrubbed message and stack locations. It never holds
 // request bodies, headers, query strings, users or IP addresses.
@@ -153,10 +154,11 @@ type Deliver = (req: Request, error: unknown, status?: number, code?: string) =>
 export function errorReporter(name: string, options: Options = {}): { deliver: Deliver; background: (work: Promise<unknown>) => void } | null {
   const env = options.env ?? Deno.env;
   const dsn = env.get('SENTRY_DSN_FUNCTIONS')?.trim() || '';
-  const target = env.get('APP_ENV') === 'cloud-test' ? DSN.exec(dsn) : null;
-  if (!target) return null;
+  const environment = ({ 'cloud-test': 'test', production: 'production' } as Record<string, string>)[env.get('APP_ENV') || ''];
+  const target = environment ? DSN.exec(dsn) : null;
+  if (!target || !environment) return null;
   const [, key, host, project] = target;
-  const config = { environment: 'test', release: env.get('SENTRY_RELEASE')?.trim() || 'functions' };
+  const config = { environment, release: env.get('SENTRY_RELEASE')?.trim() || 'functions' };
   const send = options.send ?? fetch;
   const background = options.background
     ?? (typeof EdgeRuntime !== 'undefined' ? (work: Promise<unknown>) => EdgeRuntime!.waitUntil(work) : (work: Promise<unknown>) => void work);

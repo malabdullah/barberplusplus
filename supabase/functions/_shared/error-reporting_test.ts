@@ -18,10 +18,12 @@ function recorder() {
   };
 }
 
-Deno.test('reporting is a pass-through on Live, without an address, or with a bad address', () => {
+Deno.test('reporting is a pass-through without an address, with a bad address, or outside Test and Live', () => {
   const handler = () => new Response('ok');
   for (const values of [
-    { APP_ENV: 'production', SENTRY_DSN_FUNCTIONS: dsn },
+    { APP_ENV: 'production' },
+    { APP_ENV: 'production', SENTRY_DSN_FUNCTIONS: 'https://example.com/1' },
+    { APP_ENV: 'development', SENTRY_DSN_FUNCTIONS: dsn },
     { APP_ENV: 'cloud-test' },
     { APP_ENV: 'cloud-test', SENTRY_DSN_FUNCTIONS: 'https://example.com/1' },
     { APP_ENV: 'test', SENTRY_DSN_FUNCTIONS: dsn },
@@ -189,4 +191,16 @@ Deno.test('other 503 answers are reported; unusual bodies give no code', async (
 Deno.test('a phone number written like a date is still scrubbed', () => {
   assert(scrubText('call 6555-12-34') === 'call [phone]', scrubText('call 6555-12-34'));
   assert(scrubText('on 2026-12-03') === 'on 2026-12-03', 'real dates stay');
+});
+
+Deno.test('on Live with an address, errors are reported with the production label', async () => {
+  const rec = recorder();
+  const wrapped = withErrorReporting('customer-booking', () => { throw new Error('boom'); }, {
+    env: env({ APP_ENV: 'production', SENTRY_DSN_FUNCTIONS: dsn }), send: rec.send, background: rec.background,
+  });
+  try { await wrapped(new Request('https://api.example.com/functions/v1/customer-booking', { method: 'POST' })); } catch { /* rethrown */ }
+  await rec.flush();
+  assert(Number(rec.sent.length) === 1, 'one report expected on Live');
+  const event = JSON.parse(String(rec.sent[0].init.body).split('\n')[2]);
+  assert(event.environment === 'production', `expected production, got ${event.environment}`);
 });

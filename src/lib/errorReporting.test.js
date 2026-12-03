@@ -19,10 +19,31 @@ afterEach(() => {
 });
 
 describe('error reporting', () => {
-  it('never starts on Live, even if a Sentry address is supplied', async () => {
-    window.__BARBER_CONFIG__ = { environment: 'production', appUrl: 'https://app.example.com', supabaseUrl: 'https://api.example.com', supabasePublishableKey: 'sb_publishable_example', sentryDsn: dsn };
+  it('stays off on Live without an address', async () => {
+    window.__BARBER_CONFIG__ = { environment: 'production', appUrl: 'https://app.example.com', supabaseUrl: 'https://api.example.com', supabasePublishableKey: 'sb_publishable_example' };
     const reporting = await import('./errorReporting');
     expect(reporting.errorReportingEnabled).toBe(false);
+    expect(await reporting.initErrorReporting()).toBeNull();
+    expect(init).not.toHaveBeenCalled();
+  });
+
+  it('on Live sends through the browser-error-report Function, labelled production', async () => {
+    window.__BARBER_CONFIG__ = { environment: 'production', appUrl: 'https://app.example.com', supabaseUrl: 'https://api.example.com', supabasePublishableKey: 'sb_publishable_example', release: 'abc', sentryDsn: dsn };
+    const reporting = await import('./errorReporting');
+    await reporting.initErrorReporting();
+    expect(init).toHaveBeenCalledTimes(1);
+    const options = init.mock.calls[0][0];
+    expect(options).toMatchObject({
+      dsn, environment: 'production', release: 'abc', sendDefaultPii: false,
+      tunnel: 'https://api.example.com/functions/v1/browser-error-report',
+      transportOptions: { headers: { apikey: 'sb_publishable_example' } },
+    });
+    expect(options.tracesSampleRate).toBeUndefined();
+  });
+
+  it('never starts in local development, even with an address', async () => {
+    window.__BARBER_CONFIG__ = { environment: 'development', appUrl: 'http://localhost:5173', supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'sb_publishable_example', sentryDsn: dsn };
+    const reporting = await import('./errorReporting');
     expect(await reporting.initErrorReporting()).toBeNull();
     expect(init).not.toHaveBeenCalled();
   });

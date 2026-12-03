@@ -1,18 +1,27 @@
 import { appConfig } from './runtimeConfig';
 import { scrubBreadcrumb, scrubEvent } from '../utils/errorReportScrubber';
 
-// Sends crashes and unhandled errors to Sentry on hosted Test only. Live has no
-// Sentry address in its configuration, so the SDK is never even downloaded.
-// Reports go through the Test gateway (/test-monitoring), which keeps visitors'
-// addresses away from Sentry and accepts reports for the configured project only.
-export const errorReportingEnabled = appConfig.environment === 'cloud-test' && Boolean(appConfig.sentryDsn);
+// Sends crashes and unhandled errors to Sentry on hosted Test and Live, only when
+// that site's configuration has a Sentry address; without one the SDK is never
+// even downloaded. Reports never go straight to Sentry: hosted Test sends them
+// through its gateway (/test-monitoring) and Live through the
+// browser-error-report Function. Both keep visitors' addresses and cookies
+// away from Sentry, rebuild each report from permitted fields, and accept
+// reports for the configured project only.
+const reportingEnvironments = { 'cloud-test': 'test', production: 'production' };
+
+export const errorReportingEnabled = Boolean(reportingEnvironments[appConfig.environment] && appConfig.sentryDsn);
 
 export const sentryOptions = (config = appConfig) => ({
   dsn: config.sentryDsn,
-  // One environment name across website, server and apps.
-  environment: 'test',
+  // One environment name per site across website, server and apps.
+  environment: reportingEnvironments[config.environment],
   release: config.release,
-  tunnel: '/test-monitoring',
+  ...(config.environment === 'production' ? {
+    tunnel: `${config.supabaseUrl}/functions/v1/browser-error-report`,
+    // The Supabase gateway requires the public (browser-safe) key.
+    transportOptions: { headers: { apikey: config.supabasePublishableKey } },
+  } : { tunnel: '/test-monitoring' }),
   sendDefaultPii: false,
   sendClientReports: false,
   // Errors only: no performance tracing, session replay, feedback or sessions
@@ -27,7 +36,7 @@ export const sentryOptions = (config = appConfig) => ({
 export const initErrorReporting = async () => {
   if (!errorReportingEnabled) return null;
   try {
-    // Loaded on demand: Live and visitors without reporting never download it.
+    // Loaded on demand: sites without a Sentry address never download it.
     const { init, breadcrumbsIntegration } = await import('@sentry/browser');
     init({
       ...sentryOptions(),

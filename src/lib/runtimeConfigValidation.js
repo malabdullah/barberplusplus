@@ -62,10 +62,10 @@ const pauseSetting = (payments, key) => {
   return payments[key] !== undefined && payments[key] !== false;
 };
 
-// Error reporting runs only on hosted Test. A missing or malformed address
-// turns it off instead of stopping the site from loading.
+// Error reporting runs only on hosted Test and Live. A missing or malformed
+// address turns it off instead of stopping the site from loading.
 const SENTRY_DSN = /^https:\/\/[0-9a-f]{32}@o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io\/\d+$/;
-const sentryDsn = (environment, value) => (environment === 'cloud-test'
+const sentryDsn = (environment, value) => (['cloud-test', 'production'].includes(environment)
   && typeof value === 'string' && SENTRY_DSN.test(value.trim()) ? value.trim() : undefined);
 
 export const validateRuntimeConfig = (rawConfig) => {

@@ -29,7 +29,7 @@ describe('validateRuntimeConfig', () => {
     const subscriptions = validateRuntimeConfig({ ...config, payments: { subscriptionsPaused: 1 } });
     expect([subscriptions.customerPaymentsPaused, subscriptions.subscriptionPaymentsPaused]).toEqual([false, true]);
   });
-  it('turns error reporting on for hosted Test only, and only with a real Sentry address', () => {
+  it('turns error reporting on for hosted Test and Live only, and only with a real Sentry address', () => {
     const config = { environment: 'cloud-test', appUrl: 'https://test.example.com', cloudTestProjectRef: 'abcdefghijklmnopqrst', supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', supabasePublishableKey: 'sb_publishable_example' };
     const dsn = 'https://0123456789abcdef0123456789abcdef@o123.ingest.de.sentry.io/456';
     expect(validateRuntimeConfig(config).sentryDsn).toBeUndefined();
@@ -38,7 +38,10 @@ describe('validateRuntimeConfig', () => {
       expect(validateRuntimeConfig({ ...config, sentryDsn }).sentryDsn).toBeUndefined();
     }
     const production = { environment: 'production', appUrl: 'https://app.example.com', supabaseUrl: 'https://api.example.com', supabasePublishableKey: 'sb_publishable_example', sentryDsn: dsn };
-    expect(validateRuntimeConfig(production).sentryDsn).toBeUndefined();
+    expect(validateRuntimeConfig(production).sentryDsn).toBe(dsn);
+    expect(validateRuntimeConfig({ ...production, sentryDsn: '' }).sentryDsn).toBeUndefined();
+    const development = { environment: 'development', appUrl: 'http://localhost:5173', supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'sb_publishable_example', sentryDsn: dsn };
+    expect(validateRuntimeConfig(development).sentryDsn).toBeUndefined();
   });
   it('accepts loopback HTTP for development', () => {
     expect(validateRuntimeConfig({

@@ -440,6 +440,11 @@ CRON_SHARED_SECRET = "env(BARBER_LOCAL_CRON_SECRET)"
 [functions.customer-booking]
 verify_jwt = false
 
+# Live website error-report relay: public by design (browsers send it reports
+# before or without sign-in); it accepts only envelopes for its own Sentry project.
+[functions.browser-error-report]
+verify_jwt = false
+
 # Phone customer registration/recovery simulator is loopback Test only.
 [functions.customer-auth]
 verify_jwt = false

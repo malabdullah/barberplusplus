@@ -1,17 +1,20 @@
-# Error reporting (Sentry), hosted Test only
+# Error reporting (Sentry), hosted Test and Live
 
-Status (3 December 2026): code in a draft PR, not merged, not deployed. The
-Sentry organisation `barber-pp` (EU region) has projects `barber-web`,
-`barber-functions`, `barber-ios` and `barber-android`; their DSNs are held
-privately, not in Git. Live has no error reporting and this change does not
-add any: enabling it on Live needs a separate owner decision and a privacy review.
+Status (3 December 2026): website and Edge Function reporting verified on hosted
+Test (Codex receipt, PR 207 at `34b5e4f`; both test events checked: no user, IP,
+query, headers, cookies or body). The owner approved Live for the website and
+server on 3 December. The Live switch is in PR 207, not yet merged or released;
+Live reports nothing until the Live secrets below are set. The Sentry
+organisation `barber-pp` (EU region) has projects `barber-web`,
+`barber-functions`, `barber-ios` and `barber-android`; DSNs are held privately,
+not in Git. Native apps remain Test-only (Apps Manager).
 
 ## What is reported
 
 | Part | What reaches Sentry | Switch |
 |---|---|---|
-| Website (`src/lib/errorReporting.js`) | Uncaught errors and unhandled promise failures: error type, scrubbed message, stack locations (file path, function, line, column), page path, release (a commit hash) and Sentry SDK name/version. The Test relay drops everything else, including breadcrumbs and browser facts | `runtime-config.js` `sentryDsn`, accepted only when `environment` is `cloud-test` (`src/lib/runtimeConfigValidation.js`) |
-| Edge Functions (`supabase/functions/_shared/error-reporting.ts`) | Errors any Function throws, and every 5xx answer except a 503 carrying the `x-barber-switched-off` marker, which only the "feature deliberately switched off here" paths set (`supabase/functions/_shared/switched-off.ts`; only explicit "off" settings, for example account deletion, booking email or push turned off). A real outage such as `WALLET_PROVIDER_UNAVAILABLE`, a broken configuration or failed configuration lookup, and a hosted Test deployment whose app or API address does not match its runtime (same error code and body, no marker) are reported. Contents: function name, method, URL path, status and error code, error type, scrubbed message, stack locations | Function secret `SENTRY_DSN_FUNCTIONS`, used only when `APP_ENV` is `cloud-test` |
+| Website (`src/lib/errorReporting.js`) | Uncaught errors and unhandled promise failures: error type, scrubbed message, stack locations (file path, function, line, column), page path, release (a commit hash) and Sentry SDK name/version. The Test relay drops everything else, including breadcrumbs and browser facts | `runtime-config.js` `sentryDsn`, accepted only when `environment` is `cloud-test` or `production` (`src/lib/runtimeConfigValidation.js`) |
+| Edge Functions (`supabase/functions/_shared/error-reporting.ts`) | Errors any Function throws, and every 5xx answer except a 503 carrying the `x-barber-switched-off` marker, which only the "feature deliberately switched off here" paths set (`supabase/functions/_shared/switched-off.ts`; only explicit "off" settings, for example account deletion, booking email or push turned off). A real outage such as `WALLET_PROVIDER_UNAVAILABLE`, a broken configuration or failed configuration lookup, and a hosted Test deployment whose app or API address does not match its runtime (same error code and body, no marker) are reported. Contents: function name, method, URL path, status and error code, error type, scrubbed message, stack locations | Function secret `SENTRY_DSN_FUNCTIONS`, used only when `APP_ENV` is `cloud-test` (environment `test`) or `production` (environment `production`) |
 | iOS and Android | See each native repository's crash-reporting document | Test builds only, managed through Apps Manager |
 
 Errors only: no performance tracing, Session Replay, user feedback, session
@@ -75,12 +78,31 @@ data retention.
 | Test Worker secret | `SENTRY_DSN_WEB` | The same DSN; without it `/test-monitoring` answers 404 and reports are dropped |
 | Test Supabase Function secret | `SENTRY_DSN_FUNCTIONS` | Functions project DSN |
 | Test Supabase Function secret (optional) | `SENTRY_RELEASE` | The deployed commit, to group Function errors by release |
+| Live frontend container (Dokploy) | `SENTRY_DSN_WEB` | Website project DSN; `docker/20-configure-runtime.sh` refuses anything else and writes it into Live `runtime-config.js` |
+| Live Functions container | `SENTRY_DSN_WEB` | The same DSN, for the `browser-error-report` relay; without it the relay answers 404 |
+| Live Functions container | `SENTRY_DSN_FUNCTIONS` | Functions project DSN |
+| Live Functions container (optional) | `SENTRY_RELEASE` | The released commit |
+
+## Live relay
+
+Live browsers never send to Sentry directly. They post to the
+`browser-error-report` Edge Function (`supabase/functions/browser-error-report/`)
+on the Live Supabase address, which the site CSP already allows, with only the
+public `apikey` header. The Function runs only when `APP_ENV` is `production`
+and `SENTRY_DSN_WEB` is valid, accepts only the app's own origin and envelopes
+for that project (256 KB at most), rebuilds one error event from the same
+permitted fields as the Test relay with environment `production`, and forwards
+it with no client headers, so Sentry never receives a visitor's IP address or
+cookies. It must be reachable without a user sign-in (`verify_jwt = false`, as
+for guest booking). It is public by design; Sentry's spike protection and
+quota limit abuse. It is not wrapped in Function error reporting, so it cannot
+report itself in a loop.
 
 A missing or malformed DSN turns reporting off; it never stops the site or a
 Function. Removing the secrets (and rebuilding the website without
 `SENTRY_DSN_WEB`) turns it off again.
 
-## Checking it works on Test
+## Checking it works on Test and Live
 
 After deploying with the secrets set, trigger a harmless error on hosted Test
 (for example, run `setTimeout(() => { throw new Error('Sentry Test check 2026-12-03') })`
@@ -91,3 +113,9 @@ failing synthetic request appears in the Functions project (`barber-functions`),
 also under environment `test`. Every report from both projects uses the Sentry
 environment `test`; `cloud-test` is only the runtime setting that turns
 reporting on for hosted Test, and never appears as a Sentry environment.
+
+On Live, after the secrets are set and the release is verified, a harmless check
+in the browser console on the Live site
+(`setTimeout(() => { throw new Error('Sentry Live check') })`) must appear in
+`barber-web` under environment `production` with no user, no IP address and no
+query string. No customer data or production mutation is involved.

@@ -84,10 +84,20 @@ esac
 case "$APP_RELEASE" in
   *[!A-Za-z0-9._-]*) echo "APP_RELEASE contains unsupported characters." >&2; exit 1 ;;
 esac
+# Optional Live error reporting. Empty turns it off. Anything that is not a
+# Sentry address is refused, so it can never inject into runtime-config.js.
+SENTRY_DSN_WEB="${SENTRY_DSN_WEB:-}"
+case "$SENTRY_DSN_WEB" in
+  *[!A-Za-z0-9:/@._-]*) echo "SENTRY_DSN_WEB must be empty or a Sentry DSN." >&2; exit 1 ;;
+esac
+if [ -n "$SENTRY_DSN_WEB" ] && ! printf '%s' "$SENTRY_DSN_WEB" | grep -Eqx 'https://[0-9a-f]{32}@o[0-9]+\.ingest(\.[a-z]{2})?\.sentry\.io/[0-9]+'; then
+  echo "SENTRY_DSN_WEB must be empty or a Sentry DSN." >&2
+  exit 1
+fi
 ROBOTS_HEADER='index, follow'
-export SUPABASE_REALTIME_URL APP_RELEASE ROBOTS_HEADER
+export SUPABASE_REALTIME_URL APP_RELEASE ROBOTS_HEADER SENTRY_DSN_WEB
 
-envsubst '${APP_ENV} ${APP_URL} ${SUPABASE_PUBLIC_URL} ${SUPABASE_PUBLISHABLE_KEY} ${APP_RELEASE}' \
+envsubst '${APP_ENV} ${APP_URL} ${SUPABASE_PUBLIC_URL} ${SUPABASE_PUBLISHABLE_KEY} ${APP_RELEASE} ${SENTRY_DSN_WEB}' \
   < /opt/barber/runtime-config.js.template \
   > /usr/share/nginx/html/runtime-config.js
 
