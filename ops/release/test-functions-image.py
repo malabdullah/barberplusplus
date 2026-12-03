@@ -67,7 +67,8 @@ Deno.serve(async (request) => {
       });
       const result = await response.json();
       const expected = name === 'customer-account-deletion' ? [503]
-        : name === 'cloud-test-inbox' ? [404]
+        // Test-only Functions answer 404 outside the hosted Test sandbox (payments stay off on Live).
+        : ['cloud-test-inbox','b-wallet','myfatoorah-subscription'].includes(name) ? [404]
         : name === 'customer-android-push-dispatch' ? [503]
         : ['customer-push-dispatch','customer-booking-email','admin-push-dispatch'].includes(name) ? [403]
         : [200,204,401,405];
