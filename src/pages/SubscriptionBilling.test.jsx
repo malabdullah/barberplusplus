@@ -2,10 +2,17 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-const { rpc, settings } = vi.hoisted(() => ({ rpc: vi.fn(), settings: { user: { id: 'manager' }, theme: 'light', language: 'en' } }));
+const { rpc, downloadPdf, settings } = vi.hoisted(() => ({ rpc: vi.fn(), downloadPdf: vi.fn(), settings: { user: { id: 'manager' }, theme: 'light', language: 'en' } }));
 vi.mock('../services/subscriptionBilling.service', async importOriginal => ({ ...(await importOriginal()), subscriptionRpc: rpc }));
-vi.mock('../lib/supabase', () => ({ supabase: { rpc: vi.fn() } }));
-vi.mock('../lib/runtimeConfig', () => ({ isTest: false }));
+vi.mock('../lib/runtimeConfig', () => ({ isTest: false, appConfig: {
+  environment: 'cloud-test',
+  cloudTestProjectRef: 'qvkucvcjmojjbphlzlks',
+  appUrl: 'https://barber-test.alabdullah-cs.workers.dev',
+} }));
+vi.mock('../lib/supabase', () => ({ supabase: {
+  rpc: vi.fn(), auth: { getSession: async () => ({ data: { session: { access_token: 'test-session' } } }) },
+} }));
+vi.mock('../utils/subscriptionInvoicePdf', () => ({ downloadSubscriptionInvoice: downloadPdf }));
 vi.mock('../context/AppContext', () => ({ useApp: () => settings }));
 import '../i18n';
 import i18next from 'i18next';
@@ -15,11 +22,16 @@ import SubscriptionBilling from './SubscriptionBilling';
 
 const business = { id: 'one', name: 'A real Test business', managerId: 'manager', managerName: 'Manager', count: 3, frequency: 'monthly', nextFrequency: null, renewalRequested: true, revision: 4, priceFils: 30000, canManage: true, access: { status: 'not_started', until: null }, shops: [], managers: [], invoices: [], history: [], grants: [] };
 beforeEach(() => {
+  downloadPdf.mockReset();
   rpc.mockReset(); settings.language = 'en'; settings.theme = 'light';
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ eligible: false })));
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   rpc.mockImplementation(action => Promise.resolve(action === 'businesses' ? { rows: [business], hasMore: false } : action === 'detail' ? business : action === 'quote' ? { count: 3, subtotalFils: 30000, totalFils: 24000, discountFils: 6000, normalRenewalFils: 30000, discountPayments: 1 } : { saved: true }));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 const open = () => render(<MemoryRouter><SubscriptionBilling /></MemoryRouter>);
 it('shows a twelve-payment monthly discount with its correct duration and amount', async () => {
   rpc.mockImplementation(action => Promise.resolve(action === 'businesses' ? { rows: [business] } : action === 'detail' ? business : { count: 3, subtotalFils: 30000, totalFils: 15000, discountFils: 15000, normalRenewalFils: 30000, discountPayments: 12 }));
@@ -42,6 +54,89 @@ it('uses backend totals and re-reads after a saved preference', async () => {
   await waitFor(() => expect(rpc).toHaveBeenCalledWith('preferences', expect.objectContaining({ businessId: 'one', renewalRequested: false, revision: 4, requestId: expect.any(String) })));
   await screen.findByText('Changes saved.');
 });
+it('replaces the checkout after a billing refresh and quotes the edited discount code', async () => {
+  fetch.mockImplementation(async (_url, options) => {
+    expect(_url).toContain('myfatoorah');
+    const { action, code } = JSON.parse(options.body);
+    if (action === 'read') return Response.json({ eligible: true });
+    return Response.json({ subtotalFils: 30000, discountFils: code === 'TEST25' ? 7500 : 0, totalFils: code === 'TEST25' ? 22500 : 30000 });
+  });
+  open();
+  const originalCheckout = await screen.findByRole('region', { name: 'MyFatoorah checkout' });
+  const billingRpc = rpc.getMockImplementation();
+  let finishRefresh;
+  const refreshRead = new Promise(resolve => { finishRefresh = resolve; });
+  rpc.mockImplementation((action, data) => action === 'detail' ? refreshRead : billingRpc(action, data));
+  fireEvent.click(screen.getByRole('button', { name: 'Manage subscription' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(rpc.mock.calls.filter(([action]) => action === 'detail')).toHaveLength(2));
+  expect(originalCheckout).not.toBeInTheDocument();
+  finishRefresh(business);
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
+  const field = checkout.getByRole('textbox', { name: 'Discount code' });
+  fireEvent.change(field, { target: { value: 'TEST25' } });
+  expect(field).toHaveValue('TEST25');
+  fireEvent.click(checkout.getByRole('button', { name: 'Review total' }));
+  await checkout.findByText('KD 22.500');
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field).toHaveValue('');
+  expect(checkout.queryByText('KD 22.500')).toBeNull();
+});
+
+it('reviews a mid-term capacity purchase and refreshes paid places after verification', async () => {
+  const periodEnd = new Date(Date.now() + 86400000).toISOString();
+  let capacity = 3;
+  let attempt = null;
+  const active = { ...business, access: { status: 'active' }, periodEndsAt: periodEnd };
+  const quote = { quoteId: 'capacity-quote', kind: 'capacity', count: 4, addedPlaces: 1, totalFils: 5001, periodEnd };
+  rpc.mockImplementation(async action => action === 'businesses' ? { rows: [active] } : { ...active, paidCapacity: capacity });
+  fetch.mockImplementation(async (_url, options) => {
+    expect(_url).toContain('myfatoorah');
+    const { action, ...intent } = JSON.parse(options.body);
+    switch (action) {
+      case 'quote':
+        expect(intent).toEqual({ businessId: 'one', kind: 'capacity', count: 4, paymentMethod: 'KNET' });
+        return Response.json(quote);
+      case 'start':
+        expect(intent).toMatchObject({ kind: 'capacity', count: 4, quote });
+        attempt = { state: 'pending', quote };
+        return Response.json({ attempt });
+      case 'check':
+        capacity = 4;
+        attempt = { state: 'paid', quote, periodEnd, invoiceId: 'capacity-invoice' };
+        return Response.json({ eligible: true, attempt });
+      default:
+        return Response.json({ eligible: true, attempt });
+    }
+  });
+  open();
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
+  expect(checkout.getByRole('spinbutton')).toHaveValue(4);
+  expect(checkout.queryByText('Discount code')).toBeNull();
+  fireEvent.click(checkout.getByRole('button', { name: 'Review additional places' }));
+  await checkout.findByText('KD 5.001');
+  fireEvent.click(checkout.getByRole('button', { name: 'Pay with MyFatoorah (Test)' }));
+  fireEvent.click(await checkout.findByRole('button', { name: 'Check payment' }));
+  await screen.findByText('4 paid places', { exact: false });
+  expect(screen.getByRole('link', { name: 'Manage barbers' })).toHaveAttribute('href', '/dashboard/barbers');
+  expect(screen.getByRole('spinbutton', { name: 'Barber places after purchase' })).toHaveValue(5);
+  await waitFor(() => expect(rpc.mock.calls.filter(([action]) => action === 'detail')).toHaveLength(2));
+});
+
+it('downloads the original recorded invoice amounts from Billing', async () => {
+  const invoice = { id: 'invoice-paid', state: 'paid', currency: 'KWD', subtotal_fils: 30000, discount_fils: 7500,
+    total_fils: 22500, created_at: '2026-11-22T14:00:00Z', period_starts_at: '2026-11-22T14:00:00Z',
+    period_ends_at: '2026-12-22T14:00:00Z' };
+  const actual = { ...business, invoices: [invoice], priceFils: 50000 };
+  rpc.mockImplementation(action => Promise.resolve(action === 'businesses' ? { rows: [actual] } : actual));
+  open();
+  fireEvent.click(await screen.findByText('Invoices', { selector: 'summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+  await waitFor(() => expect(downloadPdf).toHaveBeenCalledWith(expect.objectContaining({
+    businessName: actual.name, invoice, language: 'en',
+  })));
+});
+
 it('keeps a failed write retry bound to the same intent', async () => {
   rpc.mockImplementation(action => action === 'preferences' ? Promise.reject(new Error('BILLING_STALE')) : Promise.resolve(action === 'businesses' ? { rows: [business] } : business));
   open();

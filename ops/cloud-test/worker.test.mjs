@@ -115,3 +115,59 @@ test('Apple reconnection document headers match the bounded production exception
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
   }
 });
+
+test('Payment returns discard gateway parameters and preserve the gated booking route', async () => {
+  for (const query of [
+    '?payment=return?payment_id=synthetic&result=CAPTURED',
+    '?payment=return&result=NOT+CAPTURED&redirect=https://other.example.com',
+  ]) {
+    const url = origin + '/book' + query;
+    assert.equal((await worker.fetch(new Request(url), env)).status, 401);
+    const response = await worker.fetch(new Request(url, {headers:login().headers}), env);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), origin + '/book?payment=return');
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  }
+  for (const path of ['/book?payment=return', '/book?shop=example', '/dashboard/billing?payment=return?payment_id=synthetic']) {
+    const response = await worker.fetch(new Request(origin + path, {headers:login().headers}), env);
+    assert.equal(response.status, 200);
+  }
+});
+
+test('payment app opener is neutral and links across origins without bypassing the account gate', async () => {
+  const r=await worker.fetch(new Request(origin+'/payments/open-app'),env);
+  const html=await r.text();
+  assert.equal(r.status,200);
+  assert.match(html,/https:\/\/barber-open-test\.alabdullah-cs\.workers\.dev\/payments\/return"/);
+  assert.equal(r.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  assert.equal(r.headers.get('set-cookie'),null);
+  assert.equal((await worker.fetch(new Request(origin+'/payments/open-app?status=paid'),env)).status,401);
+  assert.equal((await worker.fetch(new Request(origin+'/customer/account'),env)).status,401);
+});
+
+test('native wallet marker is forwarded only to its gated functions', async () => {
+  const original = globalThis.fetch;
+  const passed = [];
+  globalThis.fetch = (_url, options) => {
+    passed.push([options.headers.get('x-barber-test-web'),options.headers.get('x-barber-native-wallet')]);
+    assert.equal(options.headers.get('x-cloud-test-key'),env.CLOUD_TEST_ACCESS_KEY);
+    return Promise.resolve(Response.json({ok:true}));
+  };
+  async function call(name, marker, signedIn=true) {
+    return worker.fetch(new Request(origin+'/test-api/'+name,{method:'POST',headers:{
+      ...(signedIn?{authorization:login().headers.get('authorization')}:{}),
+      ...(marker?{'x-barber-native-wallet':marker}:{}),
+    }}),env);
+  }
+  try {
+    assert.equal((await call('customer-booking','1',false)).status,401);
+    await call('customer-booking',null);
+    await call('customer-booking','1');
+    await call('customer-booking','bogus');
+    await call('b-wallet','1');
+    await call('customer-auth','1');
+    assert.deepEqual(passed,[['1',null],[null,'1'],['1',null],[null,'1'],[null,null]]);
+  } finally { globalThis.fetch=original; }
+});

@@ -6,7 +6,7 @@ import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../context/CustomerFavouritesContext';
 import { usePublicNavigationBusy } from '../components/Public/PublicNavigationContext';
 import { shopWording } from '../utils/customerTerminology';
-import { readBookingDraft, readBookingReturnDraft, saveBookingDraft, readBookingReceipt, saveBookingReceipt, rememberBookingReturn, forgetBookingReturn } from '../utils/customerBookingDraft';
+import { readBookingDraft, readBookingReturnDraft, saveBookingDraft, readBookingReceipt, saveBookingReceipt, saveOnlineBookingReceipt, rememberBookingReturn, forgetBookingReturn } from '../utils/customerBookingDraft';
 import './CustomerAuth.css';
 import { customerBookingService } from '../services/customerBooking.service';
 import { GCC_COUNTRIES } from '../constants/countries';
@@ -25,11 +25,14 @@ import FavouriteButton from '../components/Customer/FavouriteButton';
 import FavouriteFeedback from '../components/Customer/FavouriteFeedback';
 import { validatePhoneNumber } from '../utils/validation';
 import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDate, safeBookingUrl, searchBranches } from '../utils/customerBooking';
+import { walletTestEnvironment } from '../lib/runtimeConfig';
+import { walletAmountFils, walletRpc } from '../services/bWallet.service';
+import { BookingPaymentReturn, clearPendingPayment, onlinePaymentLink, pendingPaymentKey, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
 import './CustomerBooking.css';
 
 const EMPTY_CATALOG = { branches: [], barbers: [], services: [] };
 const PANELS = ['city', 'shop', 'barber', 'services', 'time', 'details'];
-const ERROR_CODES = ['BILLING_BOOKING_UNAVAILABLE', 'SELF_BOOKING_NOT_ALLOWED', 'INVALID_DETAILS', 'INVALID_CODE', 'VERIFICATION_REQUIRED', 'SLOT_UNAVAILABLE', 'INVALID_DATE', 'INVALID_SELECTION', 'BOOKING_UNAVAILABLE', 'BOOKING_POLICY_CHANGED', 'PHONE_IN_USE', 'PHONE_TEST_NUMBER', 'PHONE_RATE_LIMIT', 'PHONE_UNAVAILABLE', 'PHONE_CHANGED', 'BOOKING_RATE_LIMIT', 'EMAIL_REQUIRED'];
+const ERROR_CODES = ['BILLING_BOOKING_UNAVAILABLE', 'SELF_BOOKING_NOT_ALLOWED', 'INVALID_DETAILS', 'INVALID_CODE', 'VERIFICATION_REQUIRED', 'SLOT_UNAVAILABLE', 'INVALID_DATE', 'INVALID_SELECTION', 'BOOKING_UNAVAILABLE', 'BOOKING_POLICY_CHANGED', 'PHONE_IN_USE', 'PHONE_TEST_NUMBER', 'PHONE_RATE_LIMIT', 'PHONE_UNAVAILABLE', 'PHONE_CHANGED', 'BOOKING_RATE_LIMIT', 'EMAIL_REQUIRED', 'UPAYMENTS_NOT_AVAILABLE', 'UPAYMENTS_CHECK_UNAVAILABLE', 'SHOP_PAYMENT_CHANGED'];
 
 
 function BookingSection({ id, title, summary, open, onEdit, onDone, editLabel, doneLabel, feedback, children, disabled }) {
@@ -49,7 +52,7 @@ function favouritesFirst(options, favourites, kind) {
   return [...options].sort((a, b) => Number(saved.has(b.id)) - Number(saved.has(a.id)));
 }
 
-export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetadata = [], onEditProvider, onClearSelection }) {
+export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetadata = [], onEditProvider, onClearSelection, paidReceipt }) {
   const { t, i18n } = useTranslation();
   const { customer, refresh, updateProfile, loading: accountPending, error: accountError } = useCustomerAuth();
   const accountLoading = accountPending || accountError;
@@ -90,6 +93,13 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const [slots, setSlots] = useState([]);
   const [bookingPolicy, setBookingPolicy] = useState(null);
   const [confirmationRequired, setConfirmationRequired] = useState(false);
+  const [onlineAvailable, setOnlineAvailable] = useState(false);
+  const [payAtShopAllowed, setPayAtShopAllowed] = useState(true);
+  const [paymentSelection, setPaymentMethod] = useState('shop');
+  const [walletAvailable, setWalletAvailable] = useState(false);
+  const [approvalPaymentAvailable, setApprovalPaymentAvailable] = useState(false);
+  const [balance, setBalance] = useState(null);
+  const [splitAmount, setSplitAmount] = useState('');
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotRetry, setSlotRetry] = useState(0);
   const [slotError, setSlotError] = useState(false);
@@ -107,7 +117,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const captchaRef = useRef(null);
   const phoneCodeRef = useRef(null);
   useEffect(() => () => phoneChallengeRef.current?.abort(), []);
-  const [receipt, setReceipt] = useState(() => (location.state?.bookingDraft || location.state?.rebookingDraft || returnDraft) ? null : readBookingReceipt());
+  const [receipt, setReceipt] = useState(() => paidReceipt || ((location.state?.bookingDraft || location.state?.rebookingDraft || returnDraft) ? null : readBookingReceipt()));
   const [guest, setGuest] = useState(draft?.guest === true);
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState('');
@@ -304,7 +314,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   useEffect(() => {
     if (!checkingAvailability || !date || receipt) return undefined;
     let active = true;
-    setSlotsLoading(true); setSlots([]); setBookingPolicy(null); setConfirmationRequired(false); setSlotError(false);
+    setSlotsLoading(true); setSlots([]); setBookingPolicy(null); setConfirmationRequired(false); setOnlineAvailable(false); setWalletAvailable(false); setApprovalPaymentAvailable(false); setPayAtShopAllowed(true); setSlotError(false);
     customerBookingService.getSlots({ branchId, barberId, serviceIds: serviceKey.split(','), date, ...(packageOfferId ? { packageOfferId } : {}) })
       .then(async result => { if (active && !pageLeaving.current) {
         if (!packageOfferId && Number.isFinite(result.duration) && result.duration !== duration) { setTime(''); setError('PRICE_CHANGED'); await recoverUnavailableSelection(() => active, true); return; }
@@ -313,7 +323,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           await recoverUnavailableSelection(() => active, true);
           return;
         }
-        const available = draft?.bookingMode === 'time' ? result.slots.filter(slot => slot >= draft.rangeStart && slot <= draft.rangeEnd) : result.slots; setSlots(available); setPackageQuote(result.package_quote || null); setBookingPolicy(result.booking_policy || null); setConfirmationRequired(result.confirmation_required === true); setTime(current => available.includes(current) ? current : ''); if (time && !available.includes(time)) { openPanel('time'); setError('SLOT_UNAVAILABLE'); } } })
+        const available = draft?.bookingMode === 'time' ? result.slots.filter(slot => slot >= draft.rangeStart && slot <= draft.rangeEnd) : result.slots; setSlots(available); setPackageQuote(result.package_quote || null); setBookingPolicy(result.booking_policy || null); setConfirmationRequired(result.confirmation_required === true); setOnlineAvailable(result.online_payment === true); setPayAtShopAllowed(result.pay_at_shop !== false); setWalletAvailable(result.wallet_payment === true); setApprovalPaymentAvailable(result.approval_payment === true || result.wallet_payment === true); setTime(current => available.includes(current) ? current : ''); if (time && !available.includes(time)) { openPanel('time'); setError('SLOT_UNAVAILABLE'); } } })
       .catch(async failure => {
         if (!active || pageLeaving.current) return;
         setError(failure.message);
@@ -401,7 +411,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const confirmBooking = async event => {
     event.preventDefault();
     if (busy || !appointmentReady || panel !== 'details' || accountLoading || (!customer && !guest)) return;
-    if (!validGuestDetails()) return;
+    if (!validGuestDetails() || paymentUnavailable) return;
     setBusy(true); setError('');
     try {
       const policy = await customerBookingService.checkoutPolicy();
@@ -432,7 +442,37 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
         }
       }
       setVerification(proof);
-      const result = await customerBookingService.book({ ...selection, time, expectedDuration: String(duration), expectedPrice: String(price), verification: proof, ...(packageOfferId ? { packageQuote } : {}), notes: details.notes, language:isArabic?'ar':'en', bookingPolicy: bookingPolicy || undefined });
+      const booking = { ...selection, time, expectedDuration: String(duration), expectedPrice: String(price),
+        verification: proof, ...(packageOfferId ? { packageQuote } : {}), notes: details.notes,
+        language: isArabic ? 'ar' : 'en', bookingPolicy: bookingPolicy || undefined };
+      if (requestOnlineApproval) {
+        await customerBookingService.requestPaidApproval(booking);
+        saveBookingDraft(null);
+        navigate('/customer/account', { replace: true, state: { paidRequestSent: true } });
+        return;
+      }
+      if (paymentMethod==='split' && splitWallet && !validSplit) return;
+      if (payOnline) {
+        const capability = crypto.randomUUID();
+        saveOnlineBookingReceipt(null);
+        try { savePendingPayment(capability); }
+        catch { throw new Error('UPAYMENTS_CHECK_UNAVAILABLE'); }
+        try {
+          const { attempt } = await customerBookingService.startOnlinePayment(booking, capability, canUseWallet && customer ? selectedWalletFils : undefined);
+          const link = onlinePaymentLink(attempt?.checkoutUrl);
+          if (link) window.location.assign(link);
+          else navigate('/book?payment=return', { replace: true });
+        } catch (failure) {
+          if (['UNAVAILABLE','UPAYMENTS_CHECK_UNAVAILABLE'].includes(failure.message) || failure.name === 'TimeoutError' || failure instanceof TypeError) {
+            navigate('/book?payment=return', { replace: true });
+            return;
+          }
+          clearPendingPayment();
+          throw failure;
+        }
+        return;
+      }
+      const result = await customerBookingService.book(booking);
       const confirmed = { ...result, accountSaved: Boolean(customer) };
       saveBookingReceipt(confirmed, customer ? undefined : details.email); setReceipt(confirmed);
     } catch (failure) {
@@ -441,7 +481,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
       setError(failure.message);
       if (failure.message === 'PRICE_CHANGED') { setTime(''); await recoverUnavailableSelection(() => true, true); }
       if (failure.message === 'SLOT_UNAVAILABLE') { setTime(''); openPanel('time'); setSlotRetry(value => value + 1); }
-      if (failure.message === 'BOOKING_POLICY_CHANGED') setSlotRetry(value => value + 1);
+      if (['BOOKING_POLICY_CHANGED', 'SHOP_PAYMENT_CHANGED'].includes(failure.message)) setSlotRetry(value => value + 1);
       if (failure.message === 'INVALID_SELECTION') await recoverUnavailableSelection();
       if (failure.message === 'PHONE_VERIFICATION_REQUIRED' || failure.message === 'PHONE_CHANGED') {
         setVerification(''); setPhoneSession(null); setPhoneCode('');
@@ -453,6 +493,37 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   };
   const appointmentReady = Boolean(branch && barber && selectedServices.length && time && !slotsLoading && !slotError && !packagesLoading && !packageInvalid && (!packageOfferId || packageQuote));
   const finalDetails = panel === 'details';
+  const canPayOnline = onlineAvailable && !confirmationRequired && Boolean(time)
+    && Date.parse(`${date}T${time}:00+03:00`) > Date.now() + 8 * 60_000;
+  const customerId = customer?.id;
+  useEffect(() => {
+    if (!walletTestEnvironment || !walletAvailable || panel !== 'details' || !customerId) return;
+    let active = true;
+    walletRpc('summary').then(summary => {
+      if (active && summary.acceptPayments) setBalance({ owner: customerId, fils: Number(summary.balanceFils) });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [walletAvailable, customerId, panel]);
+  const totalFils = Math.round(price * 1000);
+  const canUseWallet = walletTestEnvironment && canPayOnline && walletAvailable
+    && Boolean(customerId && balance && balance.owner === customerId);
+  const fullWallet = canUseWallet && balance.fils >= totalFils;
+  const splitWallet = canUseWallet && balance.fils > 0 && totalFils > 1;
+  const splitFils = walletAmountFils(splitAmount);
+  const validSplit = splitFils > 0 && splitFils < totalFils && splitFils <= (balance?.fils ?? 0);
+  const onlineOnly = !payAtShopAllowed;
+  const needsOnlineAccount = onlineOnly && confirmationRequired && !customer;
+  const chosenWalletAvailable = (paymentSelection === 'wallet' && fullWallet) || (paymentSelection === 'split' && splitWallet);
+  const paymentMethod = onlineOnly
+    ? confirmationRequired ? 'after-approval' : chosenWalletAvailable ? paymentSelection : 'online'
+    : paymentSelection;
+  const payOnline = canPayOnline && (paymentMethod === 'online'
+    || (paymentMethod === 'wallet' && fullWallet) || (paymentMethod === 'split' && splitWallet));
+  const canRequestOnlineApproval = walletTestEnvironment && approvalPaymentAvailable && Boolean(customer && confirmationRequired && time)
+    && Date.parse(`${date}T${time}:00+03:00`) > Date.now() + 8 * 60_000;
+  const requestOnlineApproval = canRequestOnlineApproval && paymentMethod === 'after-approval';
+  const paymentUnavailable = onlineOnly && !payOnline && !requestOnlineApproval;
+  const selectedWalletFils = paymentMethod === 'wallet' ? totalFils : paymentMethod === 'split' ? splitFils : 0;
   const canContinue = panel === 'city' ? Boolean(city) : panel === 'shop' ? Boolean(branch) : panel === 'barber' ? Boolean(barber) : panel === 'services' ? Boolean(selectedServices.length && !packagesLoading && !packageInvalid) : appointmentReady && !accountLoading && (!finalDetails || Boolean(customer) || guest);
   const phoneCheckPending = accountPhoneKey && accountPhoneCheck?.key !== accountPhoneKey;
   const showPhoneVerification = Boolean(customer) && phoneConfig && !verification
@@ -464,7 +535,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const nextLabel = panel === 'city' ? tr('continue.branch') : panel === 'shop' ? tr('continue.barber') : panel === 'barber' ? tr('continue.services') : panel === 'services' ? tr('guided.nextTime') : tr('continue.details');
   const bookingSubmit = (label, disabled = false) => (
     <button id="booking-next" type="submit" form="booking-confirm-form" className="cb-primary"
-      disabled={!canContinue || busy || catalogError || disabled}>
+      disabled={!canContinue || busy || catalogError || disabled || paymentMethod === 'split' && splitWallet && !validSplit}>
       {busy && <Loader2 size={19} className="cb-spinner" />}{busy ? tr(phoneChallenge ? 'phoneVerification.waiting' : 'working') : label}
       {!busy && <ArrowRight size={20} className="cb-directional" />}
     </button>
@@ -515,7 +586,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
         {catalogLoading ? <div className="cb-loading" role="status"><Loader2 size={22} className="cb-spinner" />{tr('loading')}</div> : receipt ? <div className="cb-success">
           <div className="cb-reference"><ShieldCheck size={20} aria-hidden="true" /><span>{tr('reference')} <strong dir="ltr">{receipt.reference}</strong></span></div>
           {renderSummary(receipt)}
-          <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
+          <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr(receipt.paidOnline ? 'onlinePayment.paid' : 'payAtShop')}</span></p>
           <section className="cb-account-choice" aria-label={tr('accountChoice.saveTitle')}>
             {receipt.accountSaved ? <><p role="status"><CheckCircle2 size={20} aria-hidden="true" />{tr('accountChoice.saved')}</p><Link className="cb-text-button" to="/customer/account">{t('customerAuth.myAccount')}</Link></> : <>
               <h2>{tr('accountChoice.saveTitle')}</h2><p>{tr('accountChoice.saveHint')}</p>
@@ -530,7 +601,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
               </>}
             </>}
           </section>
-          <div className="cb-success-actions"><BookingShareControls bookingId={receipt.id} receipt={receipt.accountSaved ? undefined : receipt.claimToken} shareUrl={receipt.shareUrl} /><button type="button" className="cb-primary" onClick={downloadCalendar}><Download size={18} />{tr('addCalendar')}</button>{safeBookingUrl(receipt.locationUrl) && <a className="cb-secondary" href={safeBookingUrl(receipt.locationUrl)} target="_blank" rel="noreferrer">{tr('directions')}</a>}<button type="button" className="cb-text-button" onClick={() => { saveBookingReceipt(null); saveBookingDraft(null); window.location.reload(); }}>{tr('anotherBooking')}</button></div>
+          <div className="cb-success-actions"><BookingShareControls bookingId={receipt.id} receipt={receipt.accountSaved ? undefined : receipt.claimToken} shareUrl={receipt.shareUrl} /><button type="button" className="cb-primary" onClick={downloadCalendar}><Download size={18} />{tr('addCalendar')}</button>{safeBookingUrl(receipt.locationUrl) && <a className="cb-secondary" href={safeBookingUrl(receipt.locationUrl)} target="_blank" rel="noreferrer">{tr('directions')}</a>}<button type="button" className="cb-text-button" onClick={() => { saveBookingReceipt(null); saveOnlineBookingReceipt(null); clearPendingPayment(); saveBookingDraft(null); window.location.href = '/book'; }}>{tr('anotherBooking')}</button></div>
         </div> : <>
           <FavouriteFeedback />
           <BookingSection feedback={panel === 'city' && !catalogError ? bookingError : null} id="choose-city" title={tr('titles.city')} summary={cityName(city)} open={panel === 'city'} onEdit={() => editSection('city')} onDone={() => openPanel('shop')} editLabel={tr('edit')} doneLabel={tr('guided.done')} disabled={busy}>
@@ -562,11 +633,11 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
               {time && date && <>
                 {!customer && !accountLoading && <section className="cb-account-choice" aria-labelledby="booking-account-choice-title">
                   <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p>{tr('accountChoice.hint')}</p>
-                  <div className="cb-account-choice-actions"><Link className="cb-primary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={rememberBookingReturn}>{t('customerAuth.signIn')}</Link><button className="cb-secondary" type="button" onClick={() => { setGuest(true); setTimeout(() => formRef.current?.querySelector('input')?.focus(), 0); }} aria-pressed={guest}>{tr('accountChoice.guest')}</button></div>
-                  {guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
+                  <div className="cb-account-choice-actions"><Link className="cb-primary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={rememberBookingReturn}>{t('customerAuth.signIn')}</Link>{!needsOnlineAccount && <button className="cb-secondary" type="button" onClick={() => { setGuest(true); setTimeout(() => formRef.current?.querySelector('input')?.focus(), 0); }} aria-pressed={guest}>{tr('accountChoice.guest')}</button>}</div>
+                  {needsOnlineAccount ? <p className="cb-helper">{t('shopPayment.signInForApproval')}</p> : guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
                 </section>}
                 <section className="cb-confirm-summary" aria-label={tr('three.bookingSummary')}>{renderSummary()}</section>
-                {(customer || guest) && !accountLoading && <form ref={formRef} className="cb-details" onSubmit={confirmBooking} id="booking-confirm-form" noValidate>
+                {(customer || (guest && !needsOnlineAccount)) && !accountLoading && <form ref={formRef} className="cb-details" onSubmit={confirmBooking} id="booking-confirm-form" noValidate>
                   <fieldset className="cb-details-fields" disabled={busy}>
                     {customer ? <>
                       <div className="cb-verified-details"><div><strong>{customer.name}</strong><br /><bdi>{customer.email}</bdi>{customer.phone && <><br /><bdi>{customer.countryCode} {customer.phone}</bdi></>}</div><Link to="/customer/account">{t('customerAuth.manageAccount')}</Link></div><p className="cb-helper">{t('customerAuth.accountDetails')}</p>
@@ -593,8 +664,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                       </>}
                       {inlinePhoneError && bookingError}
                       <div className="cb-account-choice-actions cb-phone-verification-actions">
-                        {bookingSubmit(tr(activePhoneSession ? 'phoneVerification.verifyAndBook' : 'phoneVerification.send'),
-                          Boolean(hasUnsupportedSavedNumber || (activePhoneSession && phoneCode.length !== 6)))}
+                        {bookingSubmit(tr(activePhoneSession ? (payOnline ? 'onlinePayment.verifyAndPay' : 'phoneVerification.verifyAndBook') : 'phoneVerification.send'),
+                          Boolean(paymentUnavailable || hasUnsupportedSavedNumber || (activePhoneSession && phoneCode.length !== 6)))}
                         {activePhoneSession && <button className="cb-secondary" type="button" disabled={resendIn > 0}
                           onClick={resendPhoneCode}>{resendIn > 0 ? tr('phoneVerification.wait', { count: resendIn }) : tr('phoneVerification.resend')}</button>}
                       </div>
@@ -610,15 +681,36 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                   <p>{policyDeadline(bookingPolicy.reschedule_minutes, 'reschedule')}</p>
                   <p>{t('customerAuth.account.timezone')}</p>
                 </div>}
-                <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
+                {canRequestOnlineApproval && <fieldset className="cb-payment-method">
+                  <legend>{tr('onlinePayment.method')}</legend>
+                  {payAtShopAllowed && <label><input type="radio" name="payment-method" checked={!requestOnlineApproval} disabled={busy} onChange={() => setPaymentMethod('shop')} />{tr('payAtShop')}</label>}
+                  <label><input type="radio" name="payment-method" checked={requestOnlineApproval} disabled={busy} onChange={() => setPaymentMethod('after-approval')} />{t('bWallet.afterApproval')}</label>
+                </fieldset>}
+                {canPayOnline && (customer || guest) ? <fieldset className="cb-payment-method">
+                  <legend>{tr('onlinePayment.method')}</legend>
+                  {payAtShopAllowed && <label><input type="radio" name="payment-method" value="shop" checked={!payOnline} disabled={busy} onChange={() => setPaymentMethod('shop')} />{tr('payAtShop')}</label>}
+                  <label><input type="radio" name="payment-method" value="online" checked={payOnline && paymentMethod === 'online'} disabled={busy} onChange={() => setPaymentMethod('online')} />{tr('onlinePayment.option')}</label>
+                  {fullWallet && <label><input type="radio" name="payment-method" value="wallet" checked={paymentMethod === 'wallet'} disabled={busy} onChange={() => setPaymentMethod('wallet')} />{t('bWallet.walletOnly')}</label>}
+                  {splitWallet && <label><input type="radio" name="payment-method" value="split" checked={paymentMethod === 'split'} disabled={busy} onChange={() => { setPaymentMethod('split'); setSplitAmount((Math.min(balance.fils,totalFils-1)/1000).toFixed(3)); }} />{t('bWallet.splitChoice')}</label>}
+                </fieldset> : !canRequestOnlineApproval && (payAtShopAllowed
+                  ? <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
+                  : !canPayOnline && !needsOnlineAccount && <p className="cb-alert" role="status">{t('shopPayment.onlineUnavailable')}</p>)}
+                {splitWallet && paymentMethod==='split' && <div>
+                  <label className="cb-field-label" htmlFor="booking-wallet-amount">{t('bWallet.walletAmount')}</label>
+                  <input className="cb-input" id="booking-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
+                  {validSplit && <p className="cb-helper">{t('bWallet.split', {
+                    wallet: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format(splitFils/1000),
+                    card: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000),
+                  })}</p>}
+                </div>}
               </>}
           </BookingSection>
         </>}
-        {!catalogLoading && !receipt && (!finalDetails || ((customer || guest) && !showPhoneVerification)) && <footer className="cb-actions">
+        {!catalogLoading && !receipt && (!finalDetails || ((customer || (guest && !needsOnlineAccount)) && !showPhoneVerification)) && <footer className="cb-actions">
           <div className="cb-action-context" aria-live="polite">{selectedServices.length ? totalLabel : branch ? tr('branchSelected', { name: name(branch) }) : cityName(city)}</div>
           <div className="cb-action-buttons">
             {finalDetails
-              ? bookingSubmit(tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : 'confirm'), Boolean(phoneCheckPending || !checkoutPolicy))
+              ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? 'onlinePayment.continue' : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy))
               : <button id="booking-next" type="button" className="cb-primary" disabled={!canContinue || busy || catalogError}
                 onClick={() => openPanel(PANELS[panelIndex + 1])}>{nextLabel}<ArrowRight size={20} className="cb-directional" /></button>}
           </div>
@@ -631,6 +723,9 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
 export default function CustomerBooking() {
   const location = useLocation();
   const { bookingOwner } = useCustomerAuth();
+  if (new URLSearchParams(location.search).get('payment') === 'return' || pendingPaymentKey()) {
+    return <BookingPaymentReturn key={bookingOwner || 'guest'} checkout={CustomerBookingCheckout} />;
+  }
   const target = parseBookingEntry(location.search);
   if (target) return <BookingEntry key={`${bookingOwner || 'guest'}:${location.search}`} target={target} />;
   return <BookingFinder key={bookingOwner || 'guest'} checkout={CustomerBookingCheckout} />;

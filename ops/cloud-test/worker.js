@@ -8,7 +8,7 @@ const installAssets = new Map([
   ['/icon-512.png', 'image/png'],
   ['/site.webmanifest', 'application/manifest+json'],
 ]);
-const functions = new Set(['admin-accounts', 'customer-account-deletion', 'staff-reports', 'account-tools', 'admin-push', 'customer-announcements', 'booking-share', 'customer-auth', 'customer-booking', 'admin-password-reset', 'auth-rate-limiter', 'invite-barber', 'get-kuwait-governorates', 'cloud-test-inbox']);
+const functions = new Set(['admin-accounts', 'customer-account-deletion', 'staff-reports', 'account-tools', 'admin-push', 'customer-announcements', 'booking-share', 'customer-auth', 'customer-booking', 'admin-password-reset', 'auth-rate-limiter', 'invite-barber', 'get-kuwait-governorates', 'cloud-test-inbox', 'myfatoorah-subscription', 'b-wallet']);
 
 async function digest(value) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
@@ -42,6 +42,16 @@ export default {
       result.headers.set('Referrer-Policy', 'no-referrer');
       return result;
     }
+    // The payment return may stay in Safari or Chrome. A user-tapped
+    // cross-origin App Link can reopen the Test app without any payment data.
+    if (url.pathname === '/payments/open-app' && ['GET', 'HEAD'].includes(request.method)
+        && !url.search && !url.hash) {
+      return new Response(request.method === 'HEAD' ? null : '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Open Barber++ Test</title><main><h1>Open Barber++ Test</h1><p>The app checks the payment when it opens.</p><a href="https://barber-open-test.alabdullah-cs.workers.dev/payments/return">Open the Test app</a> · <a href="/customer/account">Use the Test website</a></main></html>', {headers:{
+        'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        'X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive',
+      }});
+    }
     const cookie = Array.from(await digest(`barber-test-session:${env.TEST_ACCESS_PASSWORD}`), x => x.toString(16).padStart(2, '0')).join('');
     const suppliedCookie = request.headers.get('cookie')?.match(/(?:^|;\s*)barber_test_access=([^;]*)/)?.[1] || '';
     const basic = `Basic ${btoa(`tester:${env.TEST_ACCESS_PASSWORD}`)}`;
@@ -50,13 +60,21 @@ export default {
       status:401, headers:{'WWW-Authenticate':'Basic realm="Barber++ Test", charset="UTF-8"','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive'},
     });
     let response;
-    if (url.pathname.startsWith('/test-api/') || url.pathname === '/test-inbox') {
+    const bookingReturn = ['/book', '/customer/wallet'].includes(url.pathname) && ['GET', 'HEAD'].includes(request.method)
+      && /^return(?:[?]|$)/.test(url.searchParams.get('payment') || '');
+    if (bookingReturn && url.search !== '?payment=return') {
+      // The payment gateway appends its own query, even when the configured return URL
+      // already has one. Browser storage and the server verify the payment.
+      response = new Response(null, {status:303,headers:{Location:`${env.APP_URL}${url.pathname}?payment=return`}});
+    } else if (url.pathname.startsWith('/test-api/') || url.pathname === '/test-inbox') {
       if (request.headers.get('origin') && request.headers.get('origin') !== env.APP_URL) return new Response('Forbidden', {status:403});
       const name = url.pathname === '/test-inbox' ? 'cloud-test-inbox' : url.pathname.slice('/test-api/'.length);
       if (!functions.has(name) || !['GET', 'POST', 'OPTIONS'].includes(request.method)
         || name === 'get-kuwait-governorates' && request.method !== 'GET') return new Response('Not found', {status:404});
       const headers = new Headers({'apikey':env.SUPABASE_PUBLISHABLE_KEY,'x-cloud-test-key':env.CLOUD_TEST_ACCESS_KEY,'Origin':env.APP_URL});
-      if (name === 'customer-booking') headers.set('x-barber-test-web', '1');
+      const walletNative = ['customer-booking','b-wallet'].includes(name) && request.headers.get('x-barber-native-wallet') === '1';
+      if (walletNative) headers.set('x-barber-native-wallet', '1');
+      else if (name === 'customer-booking') headers.set('x-barber-test-web', '1');
       for (const field of ['authorization', 'content-type']) {
         const value = request.headers.get(field);
         if (value && !(field === 'authorization' && value.startsWith('Basic '))) headers.set(field, value);
