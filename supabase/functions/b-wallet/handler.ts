@@ -130,7 +130,12 @@ export function createWalletHandler(config: Config) {
       }
       // Paused or unconfigured: no new top-up and no resumed checkout. A top-up
       // already paid at MyFatoorah is still credited by 'check' and the sweep.
-      if (body.action === 'start' && config.acceptsNew !== true) return json(403, { error: 'WALLET_DISABLED' });
+      if (body.action === 'start' && config.acceptsNew !== true) {
+        // A retry of a top-up that already exists gets it back read-only; only
+        // a brand-new top-up is refused.
+        const existing = await config.rpc('read', body.id, identity) as Topup | null;
+        return existing ? json(200, { topup: existing }) : json(403, { error: 'WALLET_DISABLED' });
+      }
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });
       }

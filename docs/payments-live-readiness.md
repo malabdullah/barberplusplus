@@ -22,6 +22,10 @@ so that `main` can carry it with every new payment switched **off** on Live.
 
 ## Rules on Live
 
+One non-payment item from the carried branch is kept Test-only: the atomic
+staff "confirm booking" path (`confirm_pending_booking`). Live keeps its released
+confirmation path unchanged.
+
 | Area | Live behaviour |
 |---|---|
 | Customer account | Shows **B-Wallet — Soon** (English and Arabic) as plain text, never a link. |
@@ -56,6 +60,22 @@ secret `PAYMENTS_PAUSE_NEW` and, optionally, a website built with
 | Pay-after-approval requests and approved-booking checkouts | The booking sweep: reconciling pending/expired invoices and MyFatoorah refunds already owed (one request, then manual review on doubt) |
 | Subscription and extra-place checkouts (`start`) | Subscription `check` of a pending invoice |
 | | Customer cancellations that credit the wallet or refund the card (`wallet-cancel`) |
+
+A retry of something that may already exist is never hidden by the pause: a
+booking payment or approved-booking checkout retried with the same capability,
+or a top-up retried with the same id, gets the existing attempt back read-only
+(for example after a timeout where the invoice was created). Only a brand-new
+attempt is refused.
+
+Known limits while paused (see owner decisions):
+- A subscription attempt still in `creating` (checkout never opened) stays
+  unresolved until the pause ends, because finishing it would open a new invoice.
+- Online-only shops get the existing "shop changed its payment methods" message,
+  not the paused message.
+- Admin goodwill credits are controlled by the separate Test database flag
+  (`accept_new_payments`), not by `PAYMENTS_PAUSE_NEW`. They are not payments.
+- The website hides "Resume payment" for an existing unpaid checkout; the
+  MyFatoorah page itself stays payable until its expiry and is then reconciled.
 
 While paused, `slots` reports `online_payment`, `wallet_payment` and
 `approval_payment` as false, so the website offers pay at the shop where the shop

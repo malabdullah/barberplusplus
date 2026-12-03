@@ -141,15 +141,18 @@ Deno.test('paused or unconfigured: no new top-up, but an existing paid top-up is
       rpc: (action, _id, data) => {
         actions.push(action);
         if (action === 'latest') return Promise.resolve(null);
-        if (action === 'read') return Promise.resolve({ id, state: captured.length ? 'credited' : 'pending', amountFils: '1250' });
+        if (action === 'read') return Promise.resolve(_id === id ? { id, state: captured.length ? 'credited' : 'pending', amountFils: '1250' } : null);
         if (action === 'due-ids') return Promise.resolve([id]);
         if (action === 'reconcile') return Promise.resolve({ id, state: 'pending', sessionId: invoice, amountFils: '1250', provider: 'myfatoorah' });
         if (action === 'capture') captured.push(data);
         return Promise.resolve(null);
       } });
     const call = (body: Data) => handler(new Request(endpoint, { method: 'POST', headers: { authorization: 'Bearer signed-in' }, body: JSON.stringify(body) }));
-    const start = await call({ action: 'start', id, amountFils: 1250 });
+    const start = await call({ action: 'start', id: '10000000-0000-4000-8000-000000000002', amountFils: 1250 });
     assert.equal(start.status, 403); assert.deepEqual(await start.json(), { error: 'WALLET_DISABLED' });
+    // A retry of an existing top-up gets it back read-only instead of a refusal.
+    const retry = await call({ action: 'start', id, amountFils: 1250 });
+    assert.equal(retry.status, 200); assert.equal((await retry.json()).topup.state, 'pending');
     assert.equal(actions.includes('start'), false); assert.equal(p.calls.length, 0);
     assert.deepEqual(await (await call({ action: 'latest' })).json(), { topup: null, acceptsNew: false });
     const check = await call({ action: 'check', id });

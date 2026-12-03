@@ -31,6 +31,7 @@ vi.mock('../lib/supabase', () => ({ supabase: {
   removeChannel: vi.fn(),
 } }));
 vi.mock('../services/customers.service', () => ({ customersService: {} }));
+vi.mock('../lib/runtimeConfig', () => ({ walletTestEnvironment: false }));
 vi.mock('../i18n', () => ({ default: { emit: vi.fn(), changeLanguage: vi.fn(), language: 'en' } }));
 vi.mock('../utils/logger', () => ({ default: { error: vi.fn(), warn: vi.fn(), debug: vi.fn() } }));
 

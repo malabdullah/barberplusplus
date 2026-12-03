@@ -144,24 +144,33 @@ export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahB
   // before anything is held or created. Checking an existing attempt, the
   // sweep's reconciliation and refunds already owed are never paused.
   const refuseWhenPaused = () => { if (!acceptsNew) throw Error(PAYMENTS_PAUSED); };
+  // A retry of an attempt that may already exist (for example after a timeout)
+  // gets that attempt back, read-only, so an invoice that may be paid is never
+  // hidden behind the pause. Only a brand-new attempt is refused.
+  const existingOrPaused = async (capability: string, owner: Data) => {
+    const identity = owner.account_user_id ? { account_user_id: owner.account_user_id, session_id: owner.session_id } : {};
+    const existing = await myfatoorah.check(capability, identity);
+    if (existing) return existing;
+    throw Error(PAYMENTS_PAUSED);
+  };
   return {
     slots: async (data: Data) => {
       if (!await myfatoorah.route(data)) return { ...await shopSlots(data) as Data, ...atShop };
       const slots = await myfatoorah.slots(data) as Data;
       return acceptsNew ? slots : { ...slots, ...atShop };
     },
-    start: (data: Data, capability: string, wallet?: number) => {
-      refuseWhenPaused();
-      return myfatoorah.start(data, capability, wallet);
+    start: async (data: Data, capability: string, wallet?: number) => {
+      if (!acceptsNew) return await existingOrPaused(capability, data);
+      return await myfatoorah.start(data, capability, wallet);
     },
     check: (capability: string, identity: Data = {}) => myfatoorah.check(capability, identity),
     requestApproval: (data: Data) => {
       refuseWhenPaused();
       return myfatoorah.requestApproval(data);
     },
-    approvalCheckout: (id: string, capability: string, wallet: number, identity: Data, language: string) => {
-      refuseWhenPaused();
-      return myfatoorah.approvalCheckout(id, capability, wallet, identity, language);
+    approvalCheckout: async (id: string, capability: string, wallet: number, identity: Data, language: string) => {
+      if (!acceptsNew) return await existingOrPaused(capability, identity);
+      return await myfatoorah.approvalCheckout(id, capability, wallet, identity, language);
     },
   };
 }

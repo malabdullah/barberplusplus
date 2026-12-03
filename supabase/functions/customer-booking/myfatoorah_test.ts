@@ -296,17 +296,21 @@ Deno.test('a payment pause offers pay at the shop and refuses every new online p
     start: () => { used.push('start'); return Promise.resolve(null); },
     requestApproval: () => { used.push('requestApproval'); return Promise.resolve(null); },
     approvalCheckout: () => { used.push('approvalCheckout'); return Promise.resolve(null); },
-    check: () => { used.push('check'); return Promise.resolve({ id, state: 'paid' }); },
+    check: (cap: string) => { used.push('check'); return Promise.resolve(cap === capability ? { id, state: 'paid' } : null); },
   };
+  const fresh = '33333333-3333-4333-8333-333333333333';
   for (const paused of [websiteBookingPayments(adapter, () => Promise.resolve({})), websiteBookingPayments(adapter, () => Promise.resolve({}), false)]) {
     assert.deepEqual(await paused.slots({}), { slots: ['10:00'], pay_at_shop: true, online_payment: false, wallet_payment: false, approval_payment: false });
-    await assert.rejects(async () => await paused.start({ id }, capability), /PAYMENTS_PAUSED/);
-    await assert.rejects(async () => await paused.start({ id }, capability, 2500), /PAYMENTS_PAUSED/);
+    await assert.rejects(async () => await paused.start({ id }, fresh), /PAYMENTS_PAUSED/);
+    await assert.rejects(async () => await paused.start({ id }, fresh, 2500), /PAYMENTS_PAUSED/);
     await assert.rejects(async () => await paused.requestApproval!({ id }), /PAYMENTS_PAUSED/);
-    await assert.rejects(async () => await paused.approvalCheckout!(id, capability, 0, {}, 'en'), /PAYMENTS_PAUSED/);
+    await assert.rejects(async () => await paused.approvalCheckout!(id, fresh, 0, {}, 'en'), /PAYMENTS_PAUSED/);
+    // A retry after a lost answer gets the existing attempt back, never a refusal that hides it.
+    assert.deepEqual(await paused.start({ id }, capability), { id, state: 'paid' });
+    assert.deepEqual(await paused.approvalCheckout!(id, capability, 0, {}, 'en'), { id, state: 'paid' });
     assert.deepEqual(await paused.check(capability), { id, state: 'paid' });
   }
-  assert.deepEqual(used, ['check', 'check']);
+  assert.equal(used.includes('start') || used.includes('approvalCheckout') || used.includes('requestApproval'), false);
 });
 
 Deno.test('a payment pause never stops the sweep from reconciling or refunding', async () => {
