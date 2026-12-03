@@ -1,10 +1,11 @@
 import { nativeWalletReturnUrl, requestsNativeWallet } from '../_shared/native-wallet-test.ts';
 import { bodyText } from '../_shared/body-text.ts';
 import { checkoutUrl, fils, invoiceClosed } from '../myfatoorah-subscription/handler.ts';
+import { sandboxApi, sandboxProject, sandboxSite } from '../_shared/payment-controls.ts';
 
-export const walletProject = 'https://qvkucvcjmojjbphlzlks.supabase.co';
-export const walletSite = 'https://barber-test.alabdullah-cs.workers.dev';
-const api = 'https://apitest.myfatoorah.com/v3/';
+export const walletProject = sandboxProject;
+export const walletSite = sandboxSite;
+const api = sandboxApi;
 const returnUrl = walletSite + '/customer/wallet?payment=return';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const invoicePattern = /^\d{1,30}$/;
@@ -14,6 +15,8 @@ type Data = Record<string, any>;
 type Topup = { id: string; state: string; amountFils: string; create?: boolean; sessionId?: string; provider?: string };
 type Config = {
   token: string;
+  // New top-ups are refused unless this is exactly true. Checks continue.
+  acceptsNew?: boolean;
   fetcher?: typeof fetch;
   allows: (req: Request) => Promise<boolean>;
   identify: (token: string) => Promise<Identity | null>;
@@ -115,7 +118,9 @@ export function createWalletHandler(config: Config) {
       if (!identity) return json(401, { error: 'AUTH_REQUIRED' });
       let body;
       try { body = JSON.parse(await bodyText(req)); } catch { return json(400, { error: 'WALLET_INVALID' }); }
-      if (body?.action === 'latest') return json(200, { topup: await config.rpc('latest', null, identity) });
+      if (body?.action === 'latest') {
+        return json(200, { topup: await config.rpc('latest', null, identity), acceptsNew: config.acceptsNew === true });
+      }
       if (typeof body?.id !== 'string' || !uuid.test(body.id)) return json(400, { error: 'WALLET_INVALID' });
       if (body.action === 'check') {
         const topup = await config.rpc('read', body.id, identity) as Topup | null;
@@ -123,6 +128,9 @@ export function createWalletHandler(config: Config) {
         if (['pending', 'review'].includes(topup.state)) await reconcile(body.id);
         return json(200, { topup: await config.rpc('read', body.id, identity) });
       }
+      // Paused or unconfigured: no new top-up and no resumed checkout. A top-up
+      // already paid at MyFatoorah is still credited by 'check' and the sweep.
+      if (body.action === 'start' && config.acceptsNew !== true) return json(403, { error: 'WALLET_DISABLED' });
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });
       }

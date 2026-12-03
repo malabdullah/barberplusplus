@@ -5,7 +5,7 @@ import { createCustomerBookingHandler } from './handler.ts';
 import { confirmGooglePhone, startGoogleTestPhone } from './google-phone.ts';
 import { bookingMonth } from './statistics.ts';
 import { bookingRPC, recoveredServiceNames } from './native-compatibility.ts';
-import { pilotProject, pilotSite } from './payment-site.ts';
+import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
 import { bookingBackground, myfatoorahBooking, websiteBookingPayments } from './myfatoorah.ts';
 
 const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -34,7 +34,9 @@ type RecoveryRow = {
   branches: { name: string; name_ar: string | null; address: string | null; location_url: string | null };
   barbers: { name: string; name_ar: string | null };
 };
-const shopPaymentPolicy = cloudTest && Deno.env.get('SUPABASE_URL') === pilotProject && Deno.env.get('APP_URL') === pilotSite;
+const payments = paymentControlsFromEnv();
+// Only the hosted Test sandbox has shop payment methods; Live books as before.
+const shopPaymentPolicy = cloudTest && payments.sandbox;
 const bookingRpc = async (action: string, id: string | null, data: Record<string, unknown>) => {
   const result = await admin.rpc('test_shop_booking', { p_action: action, p_id: id, p_data: data });
   if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
@@ -59,7 +61,7 @@ const web = createCustomerBookingHandler({
   secret,
   phone,
   shopPaymentPolicy,
-  websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data)) : undefined,
+  websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data), payments.acceptsNew) : undefined,
   checkoutPolicy: async () => {
     const result = await admin.rpc('customer_checkout_policy');
     if (result.error || !['standard', 'email_only'].includes(result.data)) throw Error('Checkout policy unavailable');

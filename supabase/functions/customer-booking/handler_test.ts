@@ -403,3 +403,35 @@ Deno.test('the Test website never falls back to the legacy native payment adapte
   const response=await handler(new Request(appUrl,{method:'POST',headers:{Origin:appUrl,'x-cloud-test-key':gate,'x-barber-test-web':'1'},body:JSON.stringify({action:'slots',...selection})}));
   assert((await response.json()).provider!=='original-native');
 });
+
+Deno.test('Live ignores the Test website marker: no online payment action exists and pay-at-shop booking is unchanged', async () => {
+  const appUrl = 'https://shop.example.test';
+  const actions: string[] = [];
+  const handler = make({ environment: 'production', productionEnabled: true, appUrl, publicUrl: 'https://auth.example.test',
+    booking: async (action: string, data: Record<string, unknown>) => { actions.push(action); return { id: data.id, price: 5 }; } });
+  const call = (body: unknown) => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-barber-test-web': '1', 'x-barber-native-wallet': '1' }, body: JSON.stringify(body) }));
+  for (const action of ['online-start', 'online-check', 'online-request-approval', 'online-approval-checkout']) {
+    const response = await call({ action, ...selection, capability: '22222222-2222-4222-8222-222222222222', bookingId: selection.branchId, walletFils: 0 });
+    assert(response.status === 404, action);
+  }
+  const slots = await (await call({ action: 'slots', ...selection })).json();
+  assert(slots.online_payment === undefined && slots.wallet_payment === undefined);
+  assert(JSON.stringify(actions) === JSON.stringify(['slots']));
+});
+
+Deno.test('a paused Test payment is a clear conflict, not an outage', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
+  let starts = 0;
+  const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey: gate,
+    shopPaymentPolicy: true,
+    websitePaymentPilot: { slots: async () => ({}), check: async () => null,
+      start: async () => { starts++; throw Error('PAYMENTS_PAUSED'); } } });
+  const call = (body: unknown) => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-cloud-test-key': gate, 'x-barber-test-web': '1' }, body: JSON.stringify(body) }));
+  const { verification } = await (await call({ action: 'guest-proof', name: 'Guest Customer', phone: '50000099', countryCode: '+965' })).json();
+  const response = await call({ action: 'online-start', ...selection, capability: '22222222-2222-4222-8222-222222222222', verification });
+  assert(starts === 1);
+  assert(response.status === 409);
+  assert(JSON.stringify(await response.json()) === JSON.stringify({ error: 'PAYMENTS_PAUSED' }));
+});

@@ -20,7 +20,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
     if (action === 'capture') { captures++; attempt = { ...attempt, state: 'paid' }; }
     return Promise.resolve(attempt);
   };
-  const config: any = { token: 'sandbox-only', allowsStaff: () => Promise.resolve(true), provider,
+  const config: any = { token: 'sandbox-only', acceptsNew: true, allowsStaff: () => Promise.resolve(true), provider,
     manager: () => Promise.resolve({ eligible: true, attempt }),
     fetcher: (url: string, options: any) => {
       calls.push({ url, options });
@@ -233,4 +233,21 @@ Deno.test('null or oversized subscription request bodies are invalid requests',a
  const f=fixture();const handler=createHandler(f.config);
  for(const raw of ['null','x'.repeat(9000)]) assertEquals((await handler(new Request(testSite+'/myfatoorah-subscription',{method:'POST',headers:{authorization:'Bearer test'},body:raw}))).status,400);
  assertEquals(f.captures,0);
+});
+Deno.test('a pause refuses new subscription checkouts but still verifies a pending one', async () => {
+  for (const acceptsNew of [false, undefined]) {
+    const managerCalls: string[] = [];
+    const pending = { id, state: 'pending', createdAt: new Date().toISOString(), quote: { totalFils: 22500, paymentMethod: 'KNET' } };
+    const f = fixture({ acceptsNew, manager: (_token: string, action: string) => {
+      managerCalls.push(action); return Promise.resolve({ eligible: true, attempt: pending });
+    } });
+    const start = await f.send({ action: 'start' });
+    assertEquals(start.status, 409);
+    assertEquals(await start.json(), { error: 'PAYMENTS_PAUSED' });
+    assertEquals(managerCalls.includes('start'), false);
+    assertEquals(f.calls.some(c => c.url && c.options.method === 'POST'), false);
+    const check = await f.send({ action: 'check', paymentId: payment, attemptId: id });
+    assertEquals(check.status, 200);
+    assertEquals(f.captures, 1);
+  }
 });

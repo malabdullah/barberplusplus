@@ -1,6 +1,7 @@
 import 'jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts';
 import { createTestBoundary } from '../_shared/test-boundary.ts';
-import { createHandler, testProject, testSite } from './handler.ts';
+import { createHandler, testProject } from './handler.ts';
+import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
 
 const project = Deno.env.get('SUPABASE_URL') || '';
 const site = Deno.env.get('APP_URL') || '';
@@ -12,7 +13,9 @@ const boundary = createTestBoundary({
   environment, appUrl: site, publicUrl: project, cloudTestProjectRef: projectRef,
   cloudAccessKey: Deno.env.get('CLOUD_TEST_ACCESS_KEY'),
 });
-const enabled = boundary.enabled && environment === 'cloud-test' && project === testProject && site === testSite;
+const controls = paymentControlsFromEnv();
+// Live and every other deployment serve nothing here (fail closed).
+const enabled = boundary.enabled && environment === 'cloud-test' && controls.sandbox;
 
 
 async function rpc(name: string, apiKey: string, token: string, args: unknown) {
@@ -28,6 +31,7 @@ async function rpc(name: string, apiKey: string, token: string, args: unknown) {
 
 Deno.serve(enabled ? createHandler({
   token: Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '',
+  acceptsNew: controls.acceptsNew,
   allowsStaff: req => boundary.allows(req),
   manager: (token, action, data) => rpc('myfatoorah_test_manager', anonKey, token, { p_action: action, p_data: data }),
   provider: (action, id, data) => rpc('myfatoorah_test_provider', serviceKey, serviceKey, { p_action: action, p_id: id, p_data: data }),

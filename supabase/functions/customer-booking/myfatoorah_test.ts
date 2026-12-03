@@ -132,7 +132,7 @@ Deno.test('website payments use MyFatoorah only; unenrolled shops get shared at-
   const adapter: any = { route: () => Promise.resolve(enrolled), slots: () => Promise.resolve('myfatoorah'),
     start: () => { used.push('start'); return Promise.resolve('myfatoorah-start'); },
     check: () => { used.push('check'); return Promise.resolve(null); } };
-  const website = websiteBookingPayments(adapter, () => Promise.resolve({ slots: ['10:00'], pay_at_shop: true, online_payment: true, wallet_payment: true }));
+  const website = websiteBookingPayments(adapter, () => Promise.resolve({ slots: ['10:00'], pay_at_shop: true, online_payment: true, wallet_payment: true }), true);
   assert.deepEqual(await website.slots({}), { slots: ['10:00'], pay_at_shop: true, online_payment: false, wallet_payment: false, approval_payment: false }); enrolled = true;
   assert.equal(await website.slots({}), 'myfatoorah');
   enrolled = false;
@@ -286,4 +286,41 @@ Deno.test('a paid booking that is not cancelled is never refunded', async () => 
   const f = refundFixture({ inquire: { refundDue: false } });
   await f.adapter.sweep(sweepSecret);
   assert.equal(f.posts.length, 0); assert.equal(f.claims, 0); assert.equal(f.ref.refundState, null);
+});
+
+Deno.test('a payment pause offers pay at the shop and refuses every new online payment before anything is held', async () => {
+  const used: string[] = [];
+  const adapter: any = {
+    route: () => Promise.resolve(true),
+    slots: () => Promise.resolve({ slots: ['10:00'], pay_at_shop: true, online_payment: true, wallet_payment: true, approval_payment: true }),
+    start: () => { used.push('start'); return Promise.resolve(null); },
+    requestApproval: () => { used.push('requestApproval'); return Promise.resolve(null); },
+    approvalCheckout: () => { used.push('approvalCheckout'); return Promise.resolve(null); },
+    check: () => { used.push('check'); return Promise.resolve({ id, state: 'paid' }); },
+  };
+  for (const paused of [websiteBookingPayments(adapter, () => Promise.resolve({})), websiteBookingPayments(adapter, () => Promise.resolve({}), false)]) {
+    assert.deepEqual(await paused.slots({}), { slots: ['10:00'], pay_at_shop: true, online_payment: false, wallet_payment: false, approval_payment: false });
+    await assert.rejects(async () => await paused.start({ id }, capability), /PAYMENTS_PAUSED/);
+    await assert.rejects(async () => await paused.start({ id }, capability, 2500), /PAYMENTS_PAUSED/);
+    await assert.rejects(async () => await paused.requestApproval!({ id }), /PAYMENTS_PAUSED/);
+    await assert.rejects(async () => await paused.approvalCheckout!(id, capability, 0, {}, 'en'), /PAYMENTS_PAUSED/);
+    assert.deepEqual(await paused.check(capability), { id, state: 'paid' });
+  }
+  assert.deepEqual(used, ['check', 'check']);
+});
+
+Deno.test('a payment pause never stops the sweep from reconciling or refunding', async () => {
+  const actions: string[] = [];
+  const adapter = myfatoorahBooking({ token: 'test-only', rpc: async (action) => {
+    actions.push(action);
+    if (action === 'sweep') return [id];
+    if (action === 'inquire') return { state: 'paid', refundDue: true, paymentId: '0707', totalFils: 5000 };
+    if (action === 'claim-refund') return true;
+    return null;
+  }, fetcher: async () => Response.json({ IsSuccess: true, Data: { Refund: { Id: 'R1' }, Amount: { BaseCurrency: 'KWD', ValueInBaseCurrency: '5.000' } } }) });
+  // The pause lives in websiteBookingPayments only; the sweep path takes no pause input.
+  const background = bookingBackground({ myfatoorah: adapter, web: () => Promise.resolve(new Response(null, { status: 418 })) });
+  const response = await background(new Request('https://x.test' + bookingSweepPath, { method: 'POST', headers: { 'x-booking-sweep': 'a'.repeat(64) } }));
+  assert.equal(response.status, 204);
+  assert.deepEqual(actions, ['sweep', 'inquire', 'claim-refund', 'refund-pending', 'refunded', 'defer']);
 });

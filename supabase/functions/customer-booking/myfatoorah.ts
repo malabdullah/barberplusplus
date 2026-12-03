@@ -1,9 +1,10 @@
 import { checkoutUrl, fils, invoiceClosed, transactionOutcome } from '../myfatoorah-subscription/handler.ts';
 import { pilotSite } from './payment-site.ts';
+import { PAYMENTS_PAUSED, sandboxApi } from '../_shared/payment-controls.ts';
 
 type Data = Record<string, any>;
 type Config = { token: string; rpc: (action: string, id: string | null, data: Data) => Promise<any>; fetcher?: typeof fetch };
-const api = 'https://apitest.myfatoorah.com/v3/';
+const api = sandboxApi;
 const refundAmount = (data: Data | undefined) => data?.Amount?.BaseCurrency === 'KWD' ? fils(data.Amount.ValueInBaseCurrency) : null;
 
 // This adapter never handles card details and never trusts the browser return.
@@ -136,15 +137,32 @@ export function myfatoorahBooking(config: Config) {
 // MyFatoorah is the only website payment provider. A shop that is not enrolled
 // for MyFatoorah takes payment at the shop: its slots come from the shared
 // booking database call, and every online payment step is refused there.
-export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahBooking>, shopSlots: (data: Data) => Promise<unknown>) {
+export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahBooking>, shopSlots: (data: Data) => Promise<unknown>,
+  acceptsNew = false) {
+  const atShop = { online_payment: false, wallet_payment: false, approval_payment: false };
+  // A pause stops every new card, wallet, split and pay-after-approval payment
+  // before anything is held or created. Checking an existing attempt, the
+  // sweep's reconciliation and refunds already owed are never paused.
+  const refuseWhenPaused = () => { if (!acceptsNew) throw Error(PAYMENTS_PAUSED); };
   return {
-    slots: async (data: Data) => await myfatoorah.route(data) ? myfatoorah.slots(data)
-      : { ...await shopSlots(data) as Data, online_payment: false, wallet_payment: false, approval_payment: false },
-    start: (data: Data, capability: string, wallet?: number) => myfatoorah.start(data, capability, wallet),
+    slots: async (data: Data) => {
+      if (!await myfatoorah.route(data)) return { ...await shopSlots(data) as Data, ...atShop };
+      const slots = await myfatoorah.slots(data) as Data;
+      return acceptsNew ? slots : { ...slots, ...atShop };
+    },
+    start: (data: Data, capability: string, wallet?: number) => {
+      refuseWhenPaused();
+      return myfatoorah.start(data, capability, wallet);
+    },
     check: (capability: string, identity: Data = {}) => myfatoorah.check(capability, identity),
-    requestApproval: (data: Data) => myfatoorah.requestApproval(data),
-    approvalCheckout: (id: string, capability: string, wallet: number, identity: Data, language: string) =>
-      myfatoorah.approvalCheckout(id, capability, wallet, identity, language),
+    requestApproval: (data: Data) => {
+      refuseWhenPaused();
+      return myfatoorah.requestApproval(data);
+    },
+    approvalCheckout: (id: string, capability: string, wallet: number, identity: Data, language: string) => {
+      refuseWhenPaused();
+      return myfatoorah.approvalCheckout(id, capability, wallet, identity, language);
+    },
   };
 }
 

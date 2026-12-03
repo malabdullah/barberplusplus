@@ -1,9 +1,13 @@
-export const testProject = 'https://qvkucvcjmojjbphlzlks.supabase.co';
-export const testSite = 'https://barber-test.alabdullah-cs.workers.dev';
-const api = 'https://apitest.myfatoorah.com/v3/';
+import { PAYMENTS_PAUSED, sandboxApi, sandboxProject, sandboxSite } from '../_shared/payment-controls.ts';
+
+export const testProject = sandboxProject;
+export const testSite = sandboxSite;
+const api = sandboxApi;
 type Payload = Record<string, any>;
 type Config = {
   token: string;
+  // New checkouts are refused unless this is exactly true. Checks continue.
+  acceptsNew?: boolean;
   allowsStaff: (request: Request) => Promise<boolean>;
   manager: (token: string, action: string, data: Payload) => Promise<any>;
   provider: (action: string, id: string, data: Payload) => Promise<any>;
@@ -165,6 +169,7 @@ export function createHandler(config: Config) {
         throw new Error('MYFATOORAH_INVALID');
       }
       if (action === 'start') {
+        if (config.acceptsNew !== true) throw new Error(PAYMENTS_PAUSED);
         const current = await config.manager(token, 'start', { businessId, ...data });
         return reply({ attempt: current.attempt.state === 'creating' ? await create(current.attempt) : current.attempt });
       }
@@ -176,7 +181,7 @@ export function createHandler(config: Config) {
         ? await check(current.attempt, data.paymentId) : current.attempt });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      const code = /^(MYFATOORAH|BILLING)_[A-Z_]+$/.test(message) ? message
+      const code = /^(MYFATOORAH|BILLING)_[A-Z_]+$/.test(message) || message === PAYMENTS_PAUSED ? message
         : error instanceof SyntaxError ? 'MYFATOORAH_INVALID' : 'MYFATOORAH_UNAVAILABLE';
       return reply({ error: code }, code === 'MYFATOORAH_FORBIDDEN' ? 403 : code === 'MYFATOORAH_INVALID' ? 400
         : /UNAVAILABLE|UNCERTAIN|MISMATCH/.test(code) ? 503 : 409);

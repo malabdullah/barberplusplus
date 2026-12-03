@@ -429,6 +429,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       if (/BILLING_BOOKING_UNAVAILABLE/.test(message)) return reply(409, { error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' });
       if (/SELF_BOOKING_NOT_ALLOWED/.test(message)) return reply(409, { error: 'SELF_BOOKING_NOT_ALLOWED' });
       if (/SHOP_PAYMENT_CHANGED/.test(message)) return reply(409, { error: 'SHOP_PAYMENT_CHANGED' });
+      if (message === 'PAYMENTS_PAUSED') return reply(409, { error: 'PAYMENTS_PAUSED' });
       if (/BOOKING_POLICY_CHANGED/.test(message)) return reply(409, { error: 'BOOKING_POLICY_CHANGED' });
       if (message === 'PHONE_RATE_LIMIT') return reply(429, { error: message });
       if (message === 'PHONE_UNAVAILABLE') return reply(503, { error: message });

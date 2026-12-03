@@ -32,7 +32,7 @@ type Data = Record<string, any>;
 
 Deno.test('wallet top-up is gated and creates one MyFatoorah invoice for a new valid signed-in intent', async () => {
   let starts = 0; const posts: Data[] = []; const headers: Headers[] = [];
-  const handler = createWalletHandler({
+  const handler = createWalletHandler({ acceptsNew: true,
     token: 'unit-test-token', allows: req => Promise.resolve(req.headers.get('x-test') === 'allowed'),
     identify: token => Promise.resolve(token === 'signed-in' ? identity : null),
     rpc: (action, _id, data) => {
@@ -74,7 +74,7 @@ Deno.test('an unexpected checkout link or lost answer leaves the top-up in revie
     () => { throw Error('simulated network interruption'); },
   ]) {
     const actions: string[] = [];
-    const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(true), identify: () => Promise.resolve(identity),
+    const handler = createWalletHandler({ acceptsNew: true, token: 't', allows: () => Promise.resolve(true), identify: () => Promise.resolve(identity),
       rpc: action => { actions.push(action); return Promise.resolve(action === 'start' ? { id, state: 'creating', amountFils: '1250', create: true } : { id, state: 'review' }); },
       fetcher: () => Promise.resolve(reply()) });
     const response = await handler(new Request(walletSite, { method: 'POST', body: JSON.stringify({ action: 'start', id, amountFils: 1250 }) }));
@@ -91,7 +91,7 @@ Deno.test('the sweep credits a top-up only after verifying the bound MyFatoorah 
     [{ detail: { Invoice: { Id: invoice, ExternalIdentifier: id, Status: 'PENDING' } } }, false],
   ] as [Data, boolean][]) {
     const captured: Data[] = []; const p = provider(change);
-    const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null), fetcher: p.fetcher,
+    const handler = createWalletHandler({ acceptsNew: true, token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null), fetcher: p.fetcher,
       rpc: (action, attempt, data) => {
         if (action === 'due-ids') { assert.equal(data.worker_key, sweepKey); return Promise.resolve([id]); }
         assert.equal(attempt, id);
@@ -108,7 +108,7 @@ Deno.test('the sweep credits a top-up only after verifying the bound MyFatoorah 
 Deno.test('a closed unpaid invoice fails the top-up; an open one and pre-switch top-ups are left alone', async () => {
   const run = async (topup: Data, change: Data) => {
     const actions: string[] = []; const p = provider(change);
-    const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null), fetcher: p.fetcher,
+    const handler = createWalletHandler({ acceptsNew: true, token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null), fetcher: p.fetcher,
       rpc: (action, _id, data) => {
         actions.push(action);
         if (action === 'due-ids') return Promise.resolve([id]);
@@ -126,9 +126,36 @@ Deno.test('a closed unpaid invoice fails the top-up; an open one and pre-switch 
 });
 
 Deno.test('the sweep requires its worker key and there is no unsigned webhook route', async () => {
-  const handler = createWalletHandler({ token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null),
+  const handler = createWalletHandler({ acceptsNew: true, token: 't', allows: () => Promise.resolve(false), identify: () => Promise.resolve(null),
     rpc: () => Promise.reject(Error('no database call expected')), fetcher: () => Promise.reject(Error('no provider call expected')) });
   assert.equal((await handler(new Request(endpoint + '/sweep', { method: 'POST' }))).status, 401);
   assert.equal((await handler(new Request(endpoint + '/webhook/' + id.replaceAll('-', ''), { method: 'POST', body: '{}' }))).status, 403);
   assert.equal((await handler(new Request(endpoint, { method: 'GET' }))).status, 405);
+});
+
+Deno.test('paused or unconfigured: no new top-up, but an existing paid top-up is still credited', async () => {
+  for (const acceptsNew of [false, undefined]) {
+    const actions: string[] = []; const captured: Data[] = []; const p = provider();
+    const handler = createWalletHandler({ acceptsNew, token: 't', allows: () => Promise.resolve(true),
+      identify: () => Promise.resolve(identity), fetcher: p.fetcher,
+      rpc: (action, _id, data) => {
+        actions.push(action);
+        if (action === 'latest') return Promise.resolve(null);
+        if (action === 'read') return Promise.resolve({ id, state: captured.length ? 'credited' : 'pending', amountFils: '1250' });
+        if (action === 'due-ids') return Promise.resolve([id]);
+        if (action === 'reconcile') return Promise.resolve({ id, state: 'pending', sessionId: invoice, amountFils: '1250', provider: 'myfatoorah' });
+        if (action === 'capture') captured.push(data);
+        return Promise.resolve(null);
+      } });
+    const call = (body: Data) => handler(new Request(endpoint, { method: 'POST', headers: { authorization: 'Bearer signed-in' }, body: JSON.stringify(body) }));
+    const start = await call({ action: 'start', id, amountFils: 1250 });
+    assert.equal(start.status, 403); assert.deepEqual(await start.json(), { error: 'WALLET_DISABLED' });
+    assert.equal(actions.includes('start'), false); assert.equal(p.calls.length, 0);
+    assert.deepEqual(await (await call({ action: 'latest' })).json(), { topup: null, acceptsNew: false });
+    const check = await call({ action: 'check', id });
+    assert.equal(check.status, 200); assert.equal((await check.json()).topup.state, 'credited');
+    assert.equal(captured.length, 1);
+    const sweep = await handler(new Request(endpoint + '/sweep', { method: 'POST', headers: { 'x-booking-sweep': sweepKey } }));
+    assert.equal(sweep.status, 204); assert.equal(captured.length, 2);
+  }
 });
