@@ -17,6 +17,12 @@ export async function walletRpc(action, data = {}) {
 }
 
 export async function walletTopup(action, data = {}) {
+  return (await walletTopupState(action, data)).topup;
+}
+
+// The top-up plus whether the server accepts new top-ups right now, so the
+// page follows a server-side pause and its end without a rebuild.
+export async function walletTopupState(action, data = {}) {
   const token = await customerToken();
   if (!token) throw new Error('AUTH_REQUIRED');
   const response = await functionFetch(`${appConfig.supabaseUrl}/functions/v1/b-wallet`, {
@@ -26,7 +32,7 @@ export async function walletTopup(action, data = {}) {
   });
   const value = await response.json();
   if (!response.ok) throw new Error(value.error || 'WALLET_UNAVAILABLE');
-  return value.topup;
+  return { topup: value.topup, paused: value.acceptsNew === false };
 }
 
 export async function walletBooking(action, id, data = {}) {

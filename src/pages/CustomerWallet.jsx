@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
-import { walletAmountFils, walletRpc, walletTopup } from '../services/bWallet.service';
+import { walletAmountFils, walletRpc, walletTopupState } from '../services/bWallet.service';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentLink } from '../components/Customer/BookingPaymentReturn';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
@@ -34,14 +34,21 @@ function Wallet({ owner }) {
         const status = await walletRpc('status');
         if (!live) return;
         if (!status.enabled) { setSummary({ disabled: true }); return; }
-        const attempt = await (id ? walletTopup('check', { id }) : walletTopup('latest')).catch(() => null);
+        const reply = await (id ? walletTopupState('check', { id }) : walletTopupState('latest')).catch(() => null);
         const data = await walletRpc('summary');
-        if (live) { setSummary(data); setTopup(attempt); }
+        if (live) { setSummary(data); setTopup(reply?.topup ?? null); if (reply) setServerPaused(reply.paused); }
       } catch { if (live) setError('WALLET_UNAVAILABLE'); }
     }
     load();
     return () => { live = false; };
   }, [storageKey, refresh, location.search]);
+  // While the server reports a pause, look again every minute so top-ups
+  // come back when it ends, without reloading the page.
+  useEffect(() => {
+    if (!serverPaused) return undefined;
+    const timer = setInterval(() => setRefresh(count => count + 1), 60000);
+    return () => clearInterval(timer);
+  }, [serverPaused]);
   async function start(event) {
     event.preventDefault();
     if (running.current) return;
@@ -51,7 +58,8 @@ function Wallet({ owner }) {
     try {
       if (request.current?.amountFils !== amountFils) request.current = { amountFils, id: crypto.randomUUID() };
       sessionStorage.setItem(storageKey, request.current.id);
-      const result = await walletTopup('start', { ...request.current, language: i18n.language });
+      const { topup: result, paused } = await walletTopupState('start', { ...request.current, language: i18n.language });
+      setServerPaused(paused);
       sessionStorage.setItem(storageKey, result.id);
       setTopup(result);
       const link = onlinePaymentLink(result.checkoutUrl);
@@ -85,7 +93,7 @@ function Wallet({ owner }) {
       {topup && <section className="ca-profile-panel wallet-panel">
         <p role="status">{tr(`topupState.${topup.state}`, { amount: money(topup.amountFils) })}</p>
         {pending && <div className="ca-profile-buttons">
-          {link && onlinePaymentsEnabled && <a className="cb-primary" href={link}>{tr('resume')}</a>}
+          {link && onlinePaymentsEnabled && !serverPaused && <a className="cb-primary" href={link}>{tr('resume')}</a>}
           <button className="cb-secondary" type="button" onClick={() => setRefresh(count => count + 1)}>{tr('check')}</button>
         </div>}
       </section>}

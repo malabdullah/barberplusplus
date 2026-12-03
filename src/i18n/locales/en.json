@@ -3986,7 +3986,8 @@
     "gatewayRefundTiming": "MyFatoorah processes refunds to the original payment method. Eligibility and timing depend on the payment method and your bank.",
     "deletionPending": "Resolve your pending wallet payments, refunds, or paid bookings before deleting your account.",
     "deletionBalance": "Your B-Wallet balance is {{amount}}. You can use it first or clear it when you delete your account.",
-    "deletionConsent": "I agree to clear the remaining {{amount}} from B-Wallet."
+    "deletionConsent": "I agree to clear the remaining {{amount}} from B-Wallet.",
+    "paymentHeld": "We're confirming a payment for this booking with the payment provider. This page updates on its own."
   },
   "myfatoorahTest": {
     "title": "MyFatoorah checkout",

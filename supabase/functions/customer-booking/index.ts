@@ -35,6 +35,7 @@ type RecoveryRow = {
   barbers: { name: string; name_ar: string | null };
 };
 const payments = paymentControlsFromEnv();
+const bootedAt = new Date().toISOString();
 // Only the hosted Test sandbox has shop payment methods; Live books as before.
 const shopPaymentPolicy = cloudTest && payments.sandbox;
 const bookingRpc = async (action: string, id: string | null, data: Record<string, unknown>) => {
@@ -207,10 +208,11 @@ const web = createCustomerBookingHandler({
 const background = bookingBackground({
   myfatoorah,
   web,
-  // Records a pause only; the operator ends it (docs/payments-live-readiness.md),
-  // so an old copy of this Function cannot flip it back and forth.
+  // Reports a pause start only, with this copy's boot time; the database
+  // ignores a report from a copy that booted before the operator ended the
+  // pause (docs/payments-live-readiness.md).
   syncPause: shopPaymentPolicy && !payments.acceptsCustomer ? async () => {
-    const result = await admin.rpc('payments_test_sync_customer_pause', { p_paused: true });
+    const result = await admin.rpc('payments_test_sync_customer_pause', { p_paused: true, p_reported_from: bootedAt });
     if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
   } : undefined,
 });

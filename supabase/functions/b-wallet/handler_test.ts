@@ -163,3 +163,14 @@ Deno.test('paused or unconfigured: no new top-up, but an existing paid top-up is
     assert.equal(sweep.status, 204); assert.equal(captured.length, 2);
   }
 });
+
+Deno.test('every reply states whether new top-ups are accepted, so the page follows a pause and its end', async () => {
+  for (const acceptsNew of [true, false]) {
+    const handler = createWalletHandler({ acceptsNew, token: 't', allows: () => Promise.resolve(true),
+      identify: () => Promise.resolve(identity), fetcher: () => Promise.reject(Error('no provider call expected')),
+      rpc: (action, rowId) => Promise.resolve(action === 'read' && rowId === id ? { id, state: 'credited', amountFils: '1250' } : null) });
+    const call = (body: Data) => handler(new Request(endpoint, { method: 'POST', headers: { authorization: 'Bearer signed-in' }, body: JSON.stringify(body) }));
+    assert.equal((await (await call({ action: 'latest' })).json()).acceptsNew, acceptsNew);
+    assert.equal((await (await call({ action: 'check', id })).json()).acceptsNew, acceptsNew);
+  }
+});

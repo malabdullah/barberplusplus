@@ -1,50 +1,105 @@
 begin;
 -- Hosted Test only. Keep an approved booking's remaining payment time across a
--- short customer-payment pause (owner decision, 3 December 2026).
+-- short customer-payment pause, and never release a slot that may already be
+-- paid as an ordinary unpaid booking (owner decisions and Codex review,
+-- 3 December 2026).
 --
--- - While new customer payments are paused, an approved booking awaiting
---   payment is not released when its pay-by time passes.
+-- Holding an unpaid approved booking (status pending, payment awaiting):
+-- - While new customer payments are paused, its pay-by time does not lapse.
 -- - When the pause ends, it gets the time it had left when its wait in the
---   pause began (for example 10 minutes), never past one minute before the
---   appointment. A booking approved during the pause keeps its own 30 minutes.
--- - Maximum hold: each booking is held at most 60 minutes from the moment its
---   wait in the pause began (the pause start, or its approval if later). After
---   that it is released, as it is one minute before the appointment, and
---   ending the pause does not extend it.
--- - A slot with an in-flight checkout (attempt creating, pending or
---   finalizing, within 10 minutes of its hold) is not released until the
---   booking sweep has reconciled that attempt.
+--   pause began (the pause start, or its approval if later), counted from the
+--   moment the pause ended and never past one minute before the appointment.
+-- - Maximum hold: 60 minutes from when its wait in the pause began. After that
+--   it is released and ending the pause does not extend it.
+--
+-- Money first, in every state (paused or not):
+-- - A booking whose checkout may have reached MyFatoorah (an attempt being
+--   created, pending, finalizing, or locally expired with an invoice) is never
+--   released by the timer. Only the provider decides it: the booking sweep
+--   either captures a verified payment, which confirms the booking while it is
+--   still held, or records a provider-closed invoice as failed, which releases
+--   it. Local expiry alone is not evidence that no money was captured.
+-- - If MyFatoorah still has not decided at the appointment cutoff, or two
+--   hours after the checkout hold (the sweep checks every minute, so this means
+--   the provider is not answering or does not know the invoice), the slot is
+--   released and the booking is listed in payments_test.payment_release_review.
+--   A payment that arrives after that goes to the existing review and refund
+--   path; it never confirms a released booking.
 -- - A released slot is never brought back.
 --
--- The pause is set by the PAYMENTS_PAUSE_CUSTOMER / PAYMENTS_PAUSE_NEW Function
--- secrets. customer-booking records a pause here when it starts and after each
--- sweep; it never ends one, so an old copy of the Function cannot flip the
--- state back and forth. The operator ends it after unsetting the secret:
---   select public.payments_test_sync_customer_pause(false);
--- If that is forgotten, the per-booking 60-minute maximum still releases every
--- unpaid slot, and a booking approved later is held at most 60 minutes from
--- its approval.
+-- Ending a pause is recoverable: every booking to restore is queued first with
+-- the pause start and the moment the pause ended, then restored one by one. A
+-- booking that cannot be updated stays queued (and held) and is retried by the
+-- next call; a restored booking leaves the queue, so it is never extended twice.
+--
+-- Who records the pause: the operator, with
+--   select public.payments_test_sync_customer_pause(true);   -- start
+--   select public.payments_test_sync_customer_pause(false);  -- end (or retry)
+-- customer-booking also records a start when it boots and after each sweep
+-- while PAYMENTS_PAUSE_CUSTOMER/PAYMENTS_PAUSE_NEW is set, sending the time it
+-- booted. A start report from a copy that booted before the last end (plus five
+-- minutes for secret propagation) is ignored, so an old copy cannot restart a
+-- pause the operator has ended. Only the operator ends a pause.
 
 create table payments_test.customer_pause (
   id boolean primary key default true check (id),
-  paused_since timestamptz
+  paused_since timestamptz,
+  resumed_at timestamptz
 );
 insert into payments_test.customer_pause default values;
+
+create table payments_test.pause_resume_queue (
+  booking_id uuid primary key references public.bookings(id) on delete cascade,
+  since timestamptz not null,
+  resumed_at timestamptz not null
+);
+
+create table payments_test.payment_release_review (
+  booking_id uuid primary key references public.bookings(id) on delete cascade,
+  attempt_state text not null,
+  released_at timestamptz not null default clock_timestamp()
+);
+
 alter table payments_test.customer_pause enable row level security;
-revoke all on table payments_test.customer_pause from public, anon, authenticated, service_role;
+alter table payments_test.pause_resume_queue enable row level security;
+alter table payments_test.payment_release_review enable row level security;
+revoke all on table payments_test.customer_pause, payments_test.pause_resume_queue, payments_test.payment_release_review
+  from public, anon, authenticated, service_role;
 
 -- When a booking's wait in the pause began: the pause start, or its approval
--- (30 minutes before its pay-by time) if that was later.
+-- (30 minutes before its original pay-by time) if that was later.
 create function payments_test.pause_wait_start(p_due timestamptz, p_since timestamptz)
 returns timestamptz language sql immutable set search_path = '' as $$
   select greatest(p_since, p_due - interval '30 minutes')
 $$;
 
--- The pay-by time after a pause ends: the time left when its wait began,
--- counted from now, capped one minute before the appointment.
-create function payments_test.resumed_due(p_due timestamptz, p_since timestamptz, p_cutoff timestamptz, p_now timestamptz)
+-- The pay-by time after a pause ends at p_resumed: the time it had left when
+-- its wait began, counted from p_resumed, capped at the cutoff.
+create function payments_test.resumed_due(p_due timestamptz, p_since timestamptz, p_cutoff timestamptz, p_resumed timestamptz)
 returns timestamptz language sql immutable set search_path = '' as $$
-  select least(p_cutoff, p_due + greatest(interval '0', p_now - payments_test.pause_wait_start(p_due, p_since)))
+  select least(p_cutoff, p_due + greatest(interval '0', p_resumed - payments_test.pause_wait_start(p_due, p_since)))
+$$;
+
+-- True while the booking's checkout may have reached MyFatoorah and the
+-- provider has not decided it. Paid, failed and review attempts are decided.
+-- An attempt still creating after its hold, or expired without an invoice,
+-- never gave the customer a checkout link.
+create function payments_test.payment_uncertain(p_booking uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select exists(select 1 from payments_test.booking_attempts a where a.id = p_booking and (
+    a.state in ('finalizing','pending')
+    or (a.state = 'creating' and a.hold_until > clock_timestamp())
+    or (a.state = 'expired' and a.session_id is not null)))
+$$;
+
+-- Uncertain and still within the window in which the booking sweep is
+-- expected to get MyFatoorah's answer: the timer must wait for it.
+create function payments_test.payment_unresolved(p_booking uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select payments_test.payment_uncertain(p_booking) and exists(select 1 from payments_test.booking_attempts a
+    where a.id = p_booking and a.provider = 'myfatoorah'
+      and a.hold_until > clock_timestamp() - interval '2 hours'
+      and a.created_at > clock_timestamp() - interval '24 hours')
 $$;
 
 create function payments_test.awaiting_release_due(p_booking public.bookings, p_since timestamptz)
@@ -57,9 +112,12 @@ returns boolean language sql stable set search_path = '' as $$
     -- No pause: the normal pay-by time.
     or (p_since is null and p_booking.online_payment_due_at <= clock_timestamp())
 $$;
-revoke all on function payments_test.pause_wait_start(timestamptz, timestamptz) from public, anon, authenticated, service_role;
-revoke all on function payments_test.resumed_due(timestamptz, timestamptz, timestamptz, timestamptz) from public, anon, authenticated, service_role;
-revoke all on function payments_test.awaiting_release_due(public.bookings, timestamptz) from public, anon, authenticated, service_role;
+revoke all on function payments_test.pause_wait_start(timestamptz, timestamptz),
+  payments_test.resumed_due(timestamptz, timestamptz, timestamptz, timestamptz),
+  payments_test.payment_uncertain(uuid),
+  payments_test.payment_unresolved(uuid),
+  payments_test.awaiting_release_due(public.bookings, timestamptz)
+  from public, anon, authenticated, service_role;
 
 create or replace function private.b_wallet_expire_approvals() returns void
 language plpgsql security definer set search_path = '' as $$
@@ -67,65 +125,162 @@ declare appointment uuid; since timestamptz;
 begin
   select paused_since into since from payments_test.customer_pause where id;
   for appointment in select b.id from public.bookings b
+    left join payments_test.pause_resume_queue q on q.booking_id = b.id
     where b.status='pending' and b.online_payment_state='awaiting_payment'
-      and payments_test.awaiting_release_due(b, since)
-      -- Reconcile an in-flight checkout before releasing its slot.
-      and not exists(select 1 from payments_test.booking_attempts a where a.id=b.id
-        and a.state in ('creating','pending','finalizing') and a.hold_until > clock_timestamp() - interval '10 minutes')
+      -- A booking still queued for restoring keeps the pause it waited through.
+      and payments_test.awaiting_release_due(b, coalesce(q.since, since))
+      -- Only the provider decides a possibly paid slot before the cutoff.
+      and (not payments_test.payment_unresolved(b.id)
+        or ((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute' <= clock_timestamp())
     order by b.online_payment_due_at for update of b skip locked limit 40
   loop
+    -- Released while money may still be at MyFatoorah: list it for review.
+    if payments_test.payment_uncertain(appointment) then
+      insert into payments_test.payment_release_review(booking_id, attempt_state)
+        select a.id, a.state from payments_test.booking_attempts a where a.id = appointment
+        on conflict (booking_id) do nothing;
+    end if;
+    delete from payments_test.pause_resume_queue where booking_id = appointment;
     perform private.b_wallet_change_state(appointment,'cancelled','expired');
   end loop;
 end
 $$;
 
--- Records the pause. Starting notes the time (a repeat keeps the first start).
--- Ending moves each still-awaiting booking's pay-by time forward by the paused
--- time it waited through, unless it is past its 60-minute maximum, which the
--- expiry job then releases. One booking that cannot be updated is skipped and
--- counted, never blocking the others.
-create function payments_test.sync_customer_pause(p_paused boolean) returns jsonb
-language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
-declare since timestamptz; resumed integer := 0; skipped integer := 0; appointment record; prior text;
+-- Restores queued bookings one at a time. Locks the booking first and then its
+-- queue row, the same order as the expiry job, and skips a booking someone
+-- else holds; anything not restored stays queued for the next call.
+create function payments_test.restore_paused_bookings() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare restored integer := 0; failed integer := 0; booking uuid; item record; prior text;
 begin
-  if p_paused is null then raise exception 'INVALID_REQUEST'; end if;
-  select paused_since into since from payments_test.customer_pause where id for update;
-  if p_paused and since is null then
-    update payments_test.customer_pause set paused_since = clock_timestamp() where id;
-  elsif not p_paused and since is not null then
-    prior := current_setting('barber.b_wallet_operation', true);
-    for appointment in select b.id, b.online_payment_due_at,
-        ((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute' as cutoff
-      from public.bookings b
-      where b.status='pending' and b.online_payment_state='awaiting_payment'
-        and payments_test.pause_wait_start(b.online_payment_due_at, since) + interval '60 minutes' > clock_timestamp()
-      order by b.id
-      for update of b
-    loop
-      begin
-        perform set_config('barber.b_wallet_operation', appointment.id::text, true);
-        update public.bookings set online_payment_due_at =
-            payments_test.resumed_due(appointment.online_payment_due_at, since, appointment.cutoff, clock_timestamp())
-          where id = appointment.id;
-        resumed := resumed + 1;
-      exception when others then
-        skipped := skipped + 1;
-      end;
-    end loop;
-    perform set_config('barber.b_wallet_operation', coalesce(prior, ''), true);
-    update payments_test.customer_pause set paused_since = null where id;
-  end if;
-  select paused_since into since from payments_test.customer_pause where id;
-  return jsonb_build_object('paused', since is not null, 'pausedSince', since, 'resumed', resumed, 'skipped', skipped);
+  prior := current_setting('barber.b_wallet_operation', true);
+  for booking in select q.booking_id from payments_test.pause_resume_queue q order by q.booking_id loop
+    begin
+      perform 1 from public.bookings b where b.id = booking for update skip locked;
+      if not found then
+        if not exists(select 1 from public.bookings b where b.id = booking) then
+          delete from payments_test.pause_resume_queue where booking_id = booking;
+        else failed := failed + 1; end if;
+        continue;
+      end if;
+      delete from payments_test.pause_resume_queue q where q.booking_id = booking returning q.since, q.resumed_at into item;
+      if not found then continue; end if;
+      perform set_config('barber.b_wallet_operation', booking::text, true);
+      update public.bookings b set online_payment_due_at = payments_test.resumed_due(b.online_payment_due_at,
+          item.since, ((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute', item.resumed_at)
+        where b.id = booking and b.status='pending' and b.online_payment_state='awaiting_payment';
+      if found then restored := restored + 1; end if;
+      perform set_config('barber.b_wallet_operation', coalesce(prior, ''), true);
+    exception when others then
+      failed := failed + 1;
+    end;
+  end loop;
+  perform set_config('barber.b_wallet_operation', coalesce(prior, ''), true);
+  return jsonb_build_object('restored', restored, 'failed', failed);
 end
 $$;
-revoke all on function payments_test.sync_customer_pause(boolean) from public, anon, authenticated, service_role;
+revoke all on function payments_test.restore_paused_bookings() from public, anon, authenticated, service_role;
+
+-- Records the pause (see the header). p_reported_from is the boot time of the
+-- Function copy reporting a start; the operator leaves it null.
+create function payments_test.sync_customer_pause(p_paused boolean, p_reported_from timestamptz default null) returns jsonb
+language plpgsql security definer set search_path = '' set lock_timeout = '3s' as $$
+declare state payments_test.customer_pause%rowtype; work jsonb := '{"restored":0,"failed":0}'; ignored boolean := false;
+begin
+  if p_paused is null or (p_reported_from is not null and not p_paused) then raise exception 'INVALID_REQUEST'; end if;
+  select * into state from payments_test.customer_pause where id for update;
+  if p_paused then
+    if state.paused_since is null then
+      -- A fast clock on the reporting copy must not get past the rule.
+      if p_reported_from is not null and state.resumed_at is not null
+         and least(p_reported_from, clock_timestamp()) <= state.resumed_at + interval '5 minutes' then
+        ignored := true;
+      else
+        -- Finish restoring the last pause first, so its bookings are not
+        -- measured against the new one.
+        work := payments_test.restore_paused_bookings();
+        update payments_test.customer_pause set paused_since = clock_timestamp() where id;
+      end if;
+    end if;
+  else
+    if state.paused_since is not null then
+      insert into payments_test.pause_resume_queue(booking_id, since, resumed_at)
+        select b.id, state.paused_since, clock_timestamp() from public.bookings b
+        where b.status='pending' and b.online_payment_state='awaiting_payment'
+          and payments_test.pause_wait_start(b.online_payment_due_at, state.paused_since) + interval '60 minutes' > clock_timestamp()
+        on conflict (booking_id) do nothing;
+      update payments_test.customer_pause set paused_since = null, resumed_at = clock_timestamp() where id;
+    end if;
+    -- Restore queued bookings, including any left by an earlier try.
+    work := payments_test.restore_paused_bookings();
+  end if;
+  select * into state from payments_test.customer_pause where id;
+  return jsonb_build_object('paused', state.paused_since is not null, 'pausedSince', state.paused_since,
+    'ignored', ignored, 'restored', (work->>'restored')::int, 'failed', (work->>'failed')::int,
+    'outstanding', (select count(*) from payments_test.pause_resume_queue));
+end
+$$;
+revoke all on function payments_test.sync_customer_pause(boolean, timestamptz) from public, anon, authenticated, service_role;
 
 -- PostgREST exposes public functions only; this wrapper is service-role only.
-create function public.payments_test_sync_customer_pause(p_paused boolean) returns jsonb
-language sql security definer set search_path = '' as $$ select payments_test.sync_customer_pause(p_paused) $$;
-revoke all on function public.payments_test_sync_customer_pause(boolean) from public, anon, authenticated, service_role;
-grant execute on function public.payments_test_sync_customer_pause(boolean) to service_role;
+create function public.payments_test_sync_customer_pause(p_paused boolean, p_reported_from timestamptz default null) returns jsonb
+language sql security definer set search_path = '' as $$ select payments_test.sync_customer_pause(p_paused, p_reported_from) $$;
+revoke all on function public.payments_test_sync_customer_pause(boolean, timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.payments_test_sync_customer_pause(boolean, timestamptz) to service_role;
+
+-- A verified MyFatoorah payment for an approved booking the database is still
+-- holding (pending, awaiting payment) confirms it even after the checkout hold
+-- or pay-by time passed during a pause or reconciliation, as long as the
+-- appointment cutoff (one minute before it) has not passed. Wallet-funded parts keep their original rule
+-- (the wallet reservation ends with the hold). Anything else still goes to
+-- review and the existing refund path.
+do $$ declare f oid; definition text; changed text;
+begin
+  select p.oid into strict f from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='payments_test' and p.proname='booking_with_wallet';
+  definition := pg_get_functiondef(f);
+  if (length(definition)-length(replace(definition,E'    if a.hold_until>clock_timestamp() and\n       (a.approved_booking or','')))
+     <> length(E'    if a.hold_until>clock_timestamp() and\n       (a.approved_booking or') then raise exception 'capture hold condition must match once'; end if;
+  changed := replace(definition,
+    E'    if a.hold_until>clock_timestamp() and\n       (a.approved_booking or',
+    E'    if (a.hold_until>clock_timestamp() or (a.approved_booking and a.wallet_fils=0)) and\n       (a.approved_booking or');
+  if changed = definition then raise exception 'capture hold condition not found'; end if;
+  definition := changed;
+  if (length(definition)-length(replace(definition,E'            or approved.online_payment_due_at<=clock_timestamp() or approved.price*1000<>a.total_fils','')))
+     <> length(E'            or approved.online_payment_due_at<=clock_timestamp() or approved.price*1000<>a.total_fils') then
+    raise exception 'capture window condition must match once'; end if;
+  changed := replace(definition,
+    E'            or approved.online_payment_due_at<=clock_timestamp() or approved.price*1000<>a.total_fils',
+    E'            or (approved.online_payment_due_at<=clock_timestamp() and a.wallet_fils<>0)\n'
+    || E'            or ((approved.date+approved.time) at time zone ''Asia/Kuwait'') - interval ''1 minute''<=clock_timestamp()\n'
+    || E'            or approved.price*1000<>a.total_fils');
+  if changed = definition then raise exception 'capture window condition not found'; end if;
+  execute changed;
+end $$;
+
+-- The approved-booking view tells the website when the database is holding a
+-- booking past its pay-by time (pause or provider check) and whether new
+-- customer payments are paused, so the page needs no rebuild.
+do $$ declare f oid; definition text; changed text;
+begin
+  select p.oid into strict f from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='b_wallet_api' and p.proname='booking';
+  definition := pg_get_functiondef(f);
+  if (length(definition)-length(replace(definition,$r$'payBy',appointment.online_payment_due_at,$r$,'')))
+     <> length($r$'payBy',appointment.online_payment_due_at,$r$) then raise exception 'booking view must match once'; end if;
+  changed := replace(definition,
+    $r$'payBy',appointment.online_payment_due_at,$r$,
+    $r$'payBy',appointment.online_payment_due_at,
+    'held',appointment.status='pending' and appointment.online_payment_state='awaiting_payment'
+      and appointment.online_payment_due_at<=clock_timestamp()
+      and (exists(select 1 from payments_test.customer_pause where id and paused_since is not null)
+        or exists(select 1 from payments_test.pause_resume_queue where booking_id=appointment.id)
+        or payments_test.payment_unresolved(appointment.id)),
+    'checkingPayment',payments_test.payment_unresolved(appointment.id),
+    'paymentsPaused',exists(select 1 from payments_test.customer_pause where id and paused_since is not null),$r$);
+  if changed = definition then raise exception 'booking view not found'; end if;
+  execute changed;
+end $$;
 
 notify pgrst,'reload schema';
 commit;

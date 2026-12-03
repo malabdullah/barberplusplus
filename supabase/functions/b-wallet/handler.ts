@@ -134,7 +134,7 @@ export function createWalletHandler(config: Config) {
         if (!topup) return json(404, { error: 'WALLET_NOT_FOUND' });
         if (['pending', 'review'].includes(topup.state)) await reconcile(body.id);
         const current = await config.rpc('read', body.id, identity) as Topup | null;
-        return json(200, config.acceptsNew === true ? { topup: current } : { topup: withoutCheckout(current), acceptsNew: false });
+        return json(200, config.acceptsNew === true ? { topup: current, acceptsNew: true } : { topup: withoutCheckout(current), acceptsNew: false });
       }
       // Paused or unconfigured: no new top-up and no resumed checkout. A top-up
       // already paid at MyFatoorah is still credited by 'check' and the sweep.
@@ -147,7 +147,7 @@ export function createWalletHandler(config: Config) {
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });
       }
-      return json(200, { topup: await start(body.id, body.amountFils, identity, body.language === 'ar' ? 'ar' : 'en', requestsNativeWallet(req)) });
+      return json(200, { topup: await start(body.id, body.amountFils, identity, body.language === 'ar' ? 'ar' : 'en', requestsNativeWallet(req)), acceptsNew: true });
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : '';
       if (['WALLET_FORBIDDEN','WALLET_DISABLED'].includes(message)) return json(403, { error: message });

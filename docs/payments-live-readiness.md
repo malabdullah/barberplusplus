@@ -103,40 +103,75 @@ Test migration `ops/cloud-test/migrations/20261203090000_customer_payment_pause_
 
 - **Short pause.** A booking's pay-by time does not lapse while customer
   payments are paused. When the pause ends it gets back the time it had left when
-  the pause began. Example: 15 minutes left at the start of a 20-minute pause, so
-  15 minutes again after it. A booking approved during the pause keeps its own
-  full 30 minutes, counted from approval.
-- **Maximum hold: 60 minutes per booking**, counted from when its wait in the
-  pause began (the pause start, or its approval if later). After that it is
-  released, and ending the pause does not extend it. Whatever happens, a slot is
-  released one minute before the appointment, and a resumed pay-by time never
-  goes past that cutoff.
-- **In-flight payment first.** A slot whose checkout is creating, pending or
-  finalizing is not released until 10 minutes after its hold. During that time
-  the booking sweep reconciles the payment with MyFatoorah.
+  its wait began, counted from the end of the pause. Example: 15 minutes left at
+  the start of a 20-minute pause, so 15 minutes again after it. A booking
+  approved during the pause keeps its own full 30 minutes.
+- **Maximum hold: 60 minutes per booking** (proposed; owner to accept), counted
+  from when its wait in the pause began (the pause start, or its approval if
+  later). After that the unpaid booking is released and ending the pause does
+  not extend it. A slot is always released one minute before the appointment
+  unless money is unresolved (next point), and a restored pay-by time never goes
+  past that cutoff.
+- **Money first, paused or not.** If the booking's checkout may have reached
+  MyFatoorah (an attempt being created, pending, finalizing, or locally expired
+  with an invoice), the timer never releases it. Only MyFatoorah decides: the
+  booking sweep either captures a verified payment, which now confirms the
+  booking while the database is still holding it (even after the checkout hold
+  or pay-by time passed), or records a provider-closed invoice as failed, which
+  releases it. Local expiry is never treated as proof that nothing was paid.
+- **Still undecided at the appointment cutoff, or two hours after the checkout
+  hold** (the sweep asks every minute, so MyFatoorah is not answering or does not
+  know the invoice): the slot is released and the booking is listed in
+  `payments_test.payment_release_review` for manual follow-up. A
+  payment that arrives later goes to the existing review and one-refund path; it
+  never confirms the released booking.
 - **No resurrection.** Released bookings are cancelled/expired and ending a
   pause never touches them.
+- **Known limit (existing rule).** An approved booking has one checkout. If the
+  customer opened it and MyFatoorah closes the invoice unpaid, the booking is
+  released, pause or not.
 
-How the database learns of the pause: while `PAYMENTS_PAUSE_CUSTOMER` or
-`PAYMENTS_PAUSE_NEW` is set, `customer-booking` records the pause through the
-service-role routine `payments_test_sync_customer_pause(true)` when it starts and
-after each booking sweep (a repeat keeps the first start time; a failure is
-logged and never blocks a reply). The Function never ends a pause, so an old
-copy still reading the secret cannot flip it back and forth. Pause runbook:
+Recording the pause. One row holds the current pause. The operator is the only
+one who ends it. `customer-booking` also reports a start when it boots and after
+each booking sweep while `PAYMENTS_PAUSE_CUSTOMER` or `PAYMENTS_PAUSE_NEW` is
+set, sending its boot time. The database ignores a start report from a copy that
+booted before the last end plus five minutes (a boot time ahead of the database
+clock counts as now), so an old copy still reading the paused secret cannot
+restart an ended pause. A failed report is logged and never
+blocks a reply.
 
-1. Set the secret. Then run `select public.payments_test_sync_customer_pause(true);`
-   with the service role (the Function also records it, but only when it starts
-   or sweeps).
+Ending is recoverable. Every booking to restore is first queued with the pause
+start and the moment the pause ended, then restored one by one. A booking that
+cannot be updated stays queued, keeps being held under its own 60-minute
+maximum, and is restored by the next end call (a new pause start also retries
+the queue first). A restored booking leaves the
+queue, so a retry never extends it twice.
+
+Pause runbook:
+
+1. Set the secret, then run `select public.payments_test_sync_customer_pause(true);`
+   with the service role.
 2. To end it, unset the secret, then run
-   `select public.payments_test_sync_customer_pause(false);`. The reply shows how
-   many bookings got their time back (`resumed`) and any that could not be
-   updated (`skipped`, normally 0).
+   `select public.payments_test_sync_customer_pause(false);`. The reply gives
+   `restored`, `failed` and `outstanding`. If `outstanding` is above 0, run it
+   again; each run retries only the bookings still queued.
+3. Check `select * from payments_test.payment_release_review` for any booking
+   released at its cutoff while MyFatoorah had not answered.
 
-If step 2's database call is forgotten, nothing is held forever: each booking is
-still released at its 60-minute maximum, and a booking approved later is held at
-most 60 minutes from its approval. Until the call is made, a customer whose
-pay-by time passed during the pause cannot pay yet (the checkout says the window
-closed), so make the call straight after unsetting the secret.
+If step 2 is forgotten, nothing is held forever: each booking is released at
+its 60-minute maximum (money-first holds excepted), and a booking approved later
+is held at most 60 minutes from its approval.
+
+The website follows the server without a rebuild. The wallet page reads
+`acceptsNew` from every top-up reply and checks again every minute while paused.
+The approved-booking page reads `held` (past pay-by and held because of a pause,
+a queued restore or an undecided payment), `checkingPayment` and
+`paymentsPaused` from the booking view, checks every 30 seconds while waiting,
+and looks again when the pay-by time arrives. A `PAYMENTS_PAUSED` refusal from
+the payment service is trusted over the view for two minutes. Pay now stays
+available before the pay-by time so a customer can go back to an open checkout. A booking past
+its pay-by time that the database still holds is shown as paused or "confirming
+a payment", not as expired, and Pay now is hidden during any server pause.
 
 While paused, `slots` reports `online_payment`, `wallet_payment` and
 `approval_payment` as false, so the website offers pay at the shop where the shop
@@ -180,9 +215,10 @@ Nothing below needs Live access.
    (`npm run test:release:cloud`) and the existing wallet/booking SQL suites.
 3. **Pay at the shop.** Book a synthetic shop that allows pay at the shop: the
    booking completes with no payment step.
-4. **Pause hold migration.** After review, apply
-   `20261203090000_customer_payment_pause_hold.sql` and run
-   `ops/cloud-test/tests/customer-payment-pause-hold.sql` (rolled back).
+4. **Pause hold migration.** After review, run the rolled-back suite
+   `ops/cloud-test/tests/customer-payment-pause-hold.sql` against the migration
+   in one transaction first, then apply
+   `20261203090000_customer_payment_pause_hold.sql`.
 5. **Pause window (optional, short, reversible).** This does pause new sandbox
    payments while it runs, so agree a window first. Try each switch in turn:
    `PAYMENTS_PAUSE_CUSTOMER`, then `PAYMENTS_PAUSE_SUBSCRIPTIONS`, then
@@ -209,9 +245,12 @@ Nothing below needs Live access.
 - Test pause: unset the pause secrets (and rebuild the website without
   `PAYMENTS_PAUSED`), then run `select public.payments_test_sync_customer_pause(false)`.
   Pending attempts are untouched by the pause.
-- Pause-hold migration: restore the previous `private.b_wallet_expire_approvals`
-  body and drop `payments_test.customer_pause`, `payments_test.awaiting_release_due`,
-  `payments_test.sync_customer_pause` and its public wrapper. No data moves.
+- Pause-hold migration: end any pause first (step 2 of the runbook) so no
+  booking is left queued. Then restore the previous bodies of
+  `private.b_wallet_expire_approvals`, `payments_test.booking_with_wallet` and
+  `b_wallet_api.booking`, and drop the public wrapper, `payments_test.sync_customer_pause`,
+  the helper functions and the three new tables (export
+  `payment_release_review` first if it has rows).
 - No SQL to undo on Live.
 
 ## Release plan (short)
