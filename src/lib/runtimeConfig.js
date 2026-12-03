@@ -24,5 +24,12 @@ export const subscriptionFeaturesEnabled = isTest || appConfig.environment === '
 
 export const settlementFeaturesEnabled = isTest || appConfig.environment === 'production';
 
+// The hosted Test sandbox is the only place B-Wallet and MyFatoorah run. On
+// Live they stay off: there is no configuration here that turns them on.
 export const walletTestEnvironment = appConfig.environment === 'cloud-test'
   && appConfig.cloudTestProjectRef === 'qvkucvcjmojjbphlzlks';
+
+// New online payments (top-ups, wallet, split, card, pay after approval and
+// subscription checkouts). A pause hides them; balances, payment checks and
+// refunds stay visible. The backend enforces the same rule on its own.
+export const onlinePaymentsEnabled = walletTestEnvironment && appConfig.paymentsPaused !== true;

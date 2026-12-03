@@ -25,14 +25,14 @@ import FavouriteButton from '../components/Customer/FavouriteButton';
 import FavouriteFeedback from '../components/Customer/FavouriteFeedback';
 import { validatePhoneNumber } from '../utils/validation';
 import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDate, safeBookingUrl, searchBranches } from '../utils/customerBooking';
-import { walletTestEnvironment } from '../lib/runtimeConfig';
+import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import { walletAmountFils, walletRpc } from '../services/bWallet.service';
 import { BookingPaymentReturn, clearPendingPayment, onlinePaymentLink, pendingPaymentKey, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
 import './CustomerBooking.css';
 
 const EMPTY_CATALOG = { branches: [], barbers: [], services: [] };
 const PANELS = ['city', 'shop', 'barber', 'services', 'time', 'details'];
-const ERROR_CODES = ['BILLING_BOOKING_UNAVAILABLE', 'SELF_BOOKING_NOT_ALLOWED', 'INVALID_DETAILS', 'INVALID_CODE', 'VERIFICATION_REQUIRED', 'SLOT_UNAVAILABLE', 'INVALID_DATE', 'INVALID_SELECTION', 'BOOKING_UNAVAILABLE', 'BOOKING_POLICY_CHANGED', 'PHONE_IN_USE', 'PHONE_TEST_NUMBER', 'PHONE_RATE_LIMIT', 'PHONE_UNAVAILABLE', 'PHONE_CHANGED', 'BOOKING_RATE_LIMIT', 'EMAIL_REQUIRED', 'UPAYMENTS_NOT_AVAILABLE', 'UPAYMENTS_CHECK_UNAVAILABLE', 'SHOP_PAYMENT_CHANGED'];
+const ERROR_CODES = ['BILLING_BOOKING_UNAVAILABLE', 'SELF_BOOKING_NOT_ALLOWED', 'INVALID_DETAILS', 'INVALID_CODE', 'VERIFICATION_REQUIRED', 'SLOT_UNAVAILABLE', 'INVALID_DATE', 'INVALID_SELECTION', 'BOOKING_UNAVAILABLE', 'BOOKING_POLICY_CHANGED', 'PHONE_IN_USE', 'PHONE_TEST_NUMBER', 'PHONE_RATE_LIMIT', 'PHONE_UNAVAILABLE', 'PHONE_CHANGED', 'BOOKING_RATE_LIMIT', 'EMAIL_REQUIRED', 'UPAYMENTS_NOT_AVAILABLE', 'UPAYMENTS_CHECK_UNAVAILABLE', 'SHOP_PAYMENT_CHANGED', 'PAYMENTS_PAUSED'];
 
 
 function BookingSection({ id, title, summary, open, onEdit, onDone, editLabel, doneLabel, feedback, children, disabled }) {
@@ -481,7 +481,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
       setError(failure.message);
       if (failure.message === 'PRICE_CHANGED') { setTime(''); await recoverUnavailableSelection(() => true, true); }
       if (failure.message === 'SLOT_UNAVAILABLE') { setTime(''); openPanel('time'); setSlotRetry(value => value + 1); }
-      if (['BOOKING_POLICY_CHANGED', 'SHOP_PAYMENT_CHANGED'].includes(failure.message)) setSlotRetry(value => value + 1);
+      if (['BOOKING_POLICY_CHANGED', 'SHOP_PAYMENT_CHANGED', 'PAYMENTS_PAUSED'].includes(failure.message)) setSlotRetry(value => value + 1);
       if (failure.message === 'INVALID_SELECTION') await recoverUnavailableSelection();
       if (failure.message === 'PHONE_VERIFICATION_REQUIRED' || failure.message === 'PHONE_CHANGED') {
         setVerification(''); setPhoneSession(null); setPhoneCode('');
@@ -493,11 +493,11 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   };
   const appointmentReady = Boolean(branch && barber && selectedServices.length && time && !slotsLoading && !slotError && !packagesLoading && !packageInvalid && (!packageOfferId || packageQuote));
   const finalDetails = panel === 'details';
-  const canPayOnline = onlineAvailable && !confirmationRequired && Boolean(time)
+  const canPayOnline = onlinePaymentsEnabled && onlineAvailable && !confirmationRequired && Boolean(time)
     && Date.parse(`${date}T${time}:00+03:00`) > Date.now() + 8 * 60_000;
   const customerId = customer?.id;
   useEffect(() => {
-    if (!walletTestEnvironment || !walletAvailable || panel !== 'details' || !customerId) return;
+    if (!onlinePaymentsEnabled || !walletAvailable || panel !== 'details' || !customerId) return;
     let active = true;
     walletRpc('summary').then(summary => {
       if (active && summary.acceptPayments) setBalance({ owner: customerId, fils: Number(summary.balanceFils) });
@@ -505,7 +505,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
     return () => { active = false; };
   }, [walletAvailable, customerId, panel]);
   const totalFils = Math.round(price * 1000);
-  const canUseWallet = walletTestEnvironment && canPayOnline && walletAvailable
+  const canUseWallet = onlinePaymentsEnabled && canPayOnline && walletAvailable
     && Boolean(customerId && balance && balance.owner === customerId);
   const fullWallet = canUseWallet && balance.fils >= totalFils;
   const splitWallet = canUseWallet && balance.fils > 0 && totalFils > 1;
@@ -519,7 +519,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
     : paymentSelection;
   const payOnline = canPayOnline && (paymentMethod === 'online'
     || (paymentMethod === 'wallet' && fullWallet) || (paymentMethod === 'split' && splitWallet));
-  const canRequestOnlineApproval = walletTestEnvironment && approvalPaymentAvailable && Boolean(customer && confirmationRequired && time)
+  const canRequestOnlineApproval = onlinePaymentsEnabled && approvalPaymentAvailable && Boolean(customer && confirmationRequired && time)
     && Date.parse(`${date}T${time}:00+03:00`) > Date.now() + 8 * 60_000;
   const requestOnlineApproval = canRequestOnlineApproval && paymentMethod === 'after-approval';
   const paymentUnavailable = onlineOnly && !payOnline && !requestOnlineApproval;

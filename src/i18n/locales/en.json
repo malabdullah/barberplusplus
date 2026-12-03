@@ -1655,6 +1655,7 @@
     },
     "errors": {
       "SHOP_PAYMENT_CHANGED": "This shop changed its payment methods. Review the available options and try again.",
+      "PAYMENTS_PAUSED": "Online payment is paused for now. You can still book and pay at the shop where the shop allows it.",
       "UPAYMENTS_NOT_AVAILABLE": "Online payment is unavailable for this appointment. Choose Pay at the shop or pick another time.",
       "UPAYMENTS_CHECK_UNAVAILABLE": "The payment page couldn’t open. Check your payment status before trying again.",
       "SELF_BOOKING_NOT_ALLOWED": "You cannot book an appointment with yourself. Choose another barber.",
@@ -3902,6 +3903,9 @@
     "onlineUnavailable": "Online payment is unavailable for this time. Choose another time."
   },
   "bWallet": {
+    "topupPaused": "Top-ups are paused for now. Your balance and history are unchanged.",
+    "paymentsPaused": "Online payment is paused for now. Please check back later.",
+    "soon": "Soon",
     "splitChoice": "B-Wallet + MyFatoorah",
     "walletAmount": "Amount from B-Wallet (KWD)",
     "walletOnly": "B-Wallet",
@@ -3952,6 +3956,7 @@
       "credited": "{{amount}} added to B-Wallet."
     },
     "errors": {
+      "PAYMENTS_PAUSED": "Online payment is paused for now. Your balance is unchanged.",
       "WALLET_UNAVAILABLE": "Could not load B-Wallet. Please try again.",
       "WALLET_DISABLED": "B-Wallet is currently unavailable.",
       "WALLET_INVALID_TOPUP": "Enter an amount from KD 1 to KD 100, with up to three decimal places.",
@@ -4012,6 +4017,7 @@
       "review": "Test payment needs review"
     },
     "errors": {
+      "PAYMENTS_PAUSED": "Online checkout is paused for now. Existing payments are still being checked.",
       "MYFATOORAH_QUOTE_EXPIRED": "This quote expired. Review the additional places again.",
       "MYFATOORAH_CAPACITY_UNAVAILABLE": "Additional places are unavailable for this billing period. Check your subscription.",
       "default": "Unable to complete checkout. Check the payment status before trying again.",

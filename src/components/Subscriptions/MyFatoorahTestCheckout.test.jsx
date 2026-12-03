@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import '../../i18n';
-vi.mock('../../lib/runtimeConfig', () => ({ appConfig: { environment: 'cloud-test', cloudTestProjectRef: 'qvkucvcjmojjbphlzlks', appUrl: 'https://barber-test.alabdullah-cs.workers.dev' } }));
+vi.mock('../../lib/runtimeConfig', () => ({ onlinePaymentsEnabled: true, appConfig: { environment: 'cloud-test', cloudTestProjectRef: 'qvkucvcjmojjbphlzlks', appUrl: 'https://barber-test.alabdullah-cs.workers.dev' } }));
 vi.mock('../../lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'test-session' } } }) } } }));
 import MyFatoorahTestCheckout from './MyFatoorahTestCheckout';
 const business = { id: 'demo', count: 0, frequency: 'monthly', paidCapacity: 0 };

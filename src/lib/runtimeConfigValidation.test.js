@@ -14,6 +14,15 @@ describe('validateRuntimeConfig', () => {
     expect(() => validateRuntimeConfig({...config, supabaseUrl: 'https://another.supabase.co'})).toThrow(/selected Supabase project/);
     expect(() => validateRuntimeConfig({...config, appUrl: 'http://test.example.com'})).toThrow(/HTTPS/);
   });
+  it('keeps online payments running unless a pause is configured, and treats any malformed pause as paused', () => {
+    const config = { environment: 'cloud-test', appUrl: 'https://test.example.com', cloudTestProjectRef: 'abcdefghijklmnopqrst', supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', supabasePublishableKey: 'sb_publishable_example' };
+    expect(validateRuntimeConfig(config).paymentsPaused).toBe(false);
+    expect(validateRuntimeConfig({ ...config, payments: null }).paymentsPaused).toBe(false);
+    expect(validateRuntimeConfig({ ...config, payments: { paused: false } }).paymentsPaused).toBe(false);
+    for (const payments of [{ paused: true }, {}, { paused: 'false' }, 'paused', true]) {
+      expect(validateRuntimeConfig({ ...config, payments }).paymentsPaused).toBe(true);
+    }
+  });
   it('accepts loopback HTTP for development', () => {
     expect(validateRuntimeConfig({
       environment: 'development',

@@ -111,3 +111,13 @@ it('keeps the contact form and original profile when another account owns the ne
   expect(screen.getByLabelText(en.customerAuth.phone, { exact: false })).toHaveValue('50000099');
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
 });
+
+it('shows B-Wallet as coming soon, not as a link, where the wallet is off', async () => {
+  mount(); await screen.findByText(en.customerAuth.account.noAppointmentsTitle);
+  expect(screen.getByText(en.bWallet.soon)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /B-Wallet/ })).not.toBeInTheDocument();
+  cleanup(); await i18n.changeLanguage('ar'); mount();
+  await screen.findByText(ar.customerAuth.account.noAppointmentsTitle);
+  expect(screen.getByText(ar.bWallet.soon)).toBeInTheDocument();
+  expect(screen.getByText(ar.bWallet.title)).toBeInTheDocument();
+});

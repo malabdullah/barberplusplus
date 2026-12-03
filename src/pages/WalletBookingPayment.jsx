@@ -6,6 +6,7 @@ import { walletAmountFils, walletBooking, walletRpc } from '../services/bWallet.
 import { customerBookingService } from '../services/customerBooking.service';
 import { clearPendingPayment, onlinePaymentLink, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
 import { reportMoney } from '../utils/reportFormatting';
+import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import './CustomerBooking.css';
 import './CustomerAccount.css';
 import './Wallet.css';
@@ -64,7 +65,7 @@ function PayApproved({ id }) {
     <Link to="/customer/account" className="cb-text-button">{tr('back')}</Link>
     <h1>{tr('payBooking')}</h1>
     {error && <p role="alert" className="cb-alert">{tr(`errors.${error}`, { defaultValue:tr('errors.WALLET_UNAVAILABLE') })}</p>}
-    {expired ? <p role="status">{tr('holdExpired')}</p> : detail ? <section className="ca-profile-panel wallet-panel">
+    {expired ? <p role="status">{tr('holdExpired')}</p> : !onlinePaymentsEnabled ? <p role="status">{tr('paymentsPaused')}</p> : detail ? <section className="ca-profile-panel wallet-panel">
       <p>{tr('payBy', { date: new Intl.DateTimeFormat(i18n.language,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuwait'}).format(new Date(detail.payBy)) })}</p>
       <p className="wallet-balance"><bdi>{money(total)}</bdi></p>
       <form onSubmit={pay}>

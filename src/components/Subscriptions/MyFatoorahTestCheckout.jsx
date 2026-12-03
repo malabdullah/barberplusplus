@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabase';
-import { appConfig } from '../../lib/runtimeConfig';
+import { appConfig, onlinePaymentsEnabled } from '../../lib/runtimeConfig';
 
 export const showMyFatoorahTest = appConfig.environment === 'cloud-test'
   && appConfig.cloudTestProjectRef === 'qvkucvcjmojjbphlzlks'
@@ -160,7 +160,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
     </div>}
     {['pending', 'creating'].includes(state) && <div className="payment-actions">
       <button type="button" className="billing-secondary" disabled={busy} onClick={() => run('check')}>{label('check')}</button>
-      {attempt.checkoutUrl && <button type="button" className="billing-secondary" disabled={busy}
+      {attempt.checkoutUrl && onlinePaymentsEnabled && <button type="button" className="billing-secondary" disabled={busy}
         onClick={() => { try { openCheckout(attempt.checkoutUrl); } catch { setError('MYFATOORAH_UNAVAILABLE'); } }}>
         {label('resume')}
       </button>}
@@ -202,7 +202,9 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
         </>}
         <div><dt>{label(termActive ? 'proratedTotal' : 'total')}</dt><dd><strong><bdi>{money(quote.totalFils)}</bdi></strong></dd></div>
       </dl>
-      <button type="button" className="billing-primary" disabled={busy} onClick={() => run('start')}>{label('pay')}</button>
+      {onlinePaymentsEnabled
+        ? <button type="button" className="billing-primary" disabled={busy} onClick={() => run('start')}>{label('pay')}</button>
+        : <p role="status">{label('errors.PAYMENTS_PAUSED')}</p>}
     </>}
     {busy && <p role="status">{t('common.loading')}</p>}
     {error && <p role="alert" className="subscription-error">

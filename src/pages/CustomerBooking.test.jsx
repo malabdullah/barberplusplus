@@ -13,7 +13,7 @@ import { rebookingDraft } from '../utils/customerRebooking';
 import { readBookingDraft, rememberBookingReturn, saveBookingDraft } from '../utils/customerBookingDraft';
 
 const favouritesState = vi.hoisted(() => ({ items: [] }));
-const runtime = vi.hoisted(() => ({ walletTestEnvironment: false }));
+const runtime = vi.hoisted(() => ({ onlinePaymentsEnabled: false }));
 vi.mock('../lib/runtimeConfig', () => runtime);
 vi.mock('../services/bWallet.service', () => ({ walletRpc: vi.fn(), walletBooking: vi.fn(), walletAmountFils: () => null }));
 vi.mock('../context/CustomerFavouritesContext', () => ({ useCustomerFavourites: () => ({ items: favouritesState.items, loading: false, busy: false, toggle: vi.fn() }) }));
@@ -33,7 +33,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   sessionStorage.clear(); localStorage.clear();
   customerState.customer = null;
-  runtime.walletTestEnvironment = false;
+  runtime.onlinePaymentsEnabled = false;
   favouritesState.items = [];
   customerState.updateProfile.mockResolvedValue({});
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -112,7 +112,7 @@ describe('one-page guest booking', () => {
     expect(customerBookingService.book).toHaveBeenCalledWith(expect.objectContaining({ branchId: 'branch', barberId: 'omar', serviceIds: ['hair'], verification: 'verified', time: '10:00' }));
   });
   it.each([true, false])('opens guest checkout when online payment is available, with pay at shop allowed %s', async payAtShop => {
-    runtime.walletTestEnvironment = true;
+    runtime.onlinePaymentsEnabled = true;
     customerBookingService.getSlots.mockResolvedValue({
       slots: ['10:00'], online_payment: true, wallet_payment: true, pay_at_shop: payAtShop,
     });
@@ -121,6 +121,16 @@ describe('one-page guest booking', () => {
     expect(screen.queryByRole('radio', { name: 'B-Wallet', exact: true })).not.toBeInTheDocument();
     if (payAtShop) expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
     else expect(screen.getByRole('radio', { name: 'Pay online (Test)' })).toBeChecked();
+  });
+  it('offers only pay at the shop when online payments are off, even if the server offers them (Live or paused)', async () => {
+    runtime.onlinePaymentsEnabled = false;
+    customerBookingService.getSlots.mockResolvedValue({
+      slots: ['10:00'], online_payment: true, wallet_payment: true, approval_payment: true, pay_at_shop: true,
+    });
+    await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
+    expect(screen.queryByRole('radio', { name: 'Pay online (Test)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'B-Wallet', exact: true })).not.toBeInTheDocument();
+    expect(screen.getByText('Pay at the shop')).toBeInTheDocument();
   });
   it('resets the branch and appointment when changing city, and supports search and empty results', async () => {
     await chooseAppointment(); click('Edit: Shop');

@@ -76,5 +76,8 @@ export const validateRuntimeConfig = (rawConfig) => {
     release: typeof rawConfig.release === 'string' && rawConfig.release.trim()
       ? rawConfig.release.trim()
       : 'local',
+    // Only an explicit false resumes payments; anything else that is present pauses.
+    paymentsPaused: rawConfig.payments !== undefined && rawConfig.payments !== null
+      && rawConfig.payments?.paused !== false,
   });
 };

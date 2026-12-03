@@ -5,6 +5,7 @@ import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { walletAmountFils, walletRpc, walletTopup } from '../services/bWallet.service';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentLink } from '../components/Customer/BookingPaymentReturn';
+import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import './CustomerBooking.css';
 import './CustomerAccount.css';
 import './Wallet.css';
@@ -83,11 +84,12 @@ function Wallet({ owner }) {
       {topup && <section className="ca-profile-panel wallet-panel">
         <p role="status">{tr(`topupState.${topup.state}`, { amount: money(topup.amountFils) })}</p>
         {pending && <div className="ca-profile-buttons">
-          {link && <a className="cb-primary" href={link}>{tr('resume')}</a>}
+          {link && onlinePaymentsEnabled && <a className="cb-primary" href={link}>{tr('resume')}</a>}
           <button className="cb-secondary" type="button" onClick={() => setRefresh(count => count + 1)}>{tr('check')}</button>
         </div>}
       </section>}
-      {summary.acceptPayments && !pending && <section className="ca-profile-panel wallet-panel">
+      {summary.acceptPayments && !onlinePaymentsEnabled && <p className="cb-helper" role="status">{tr('topupPaused')}</p>}
+      {summary.acceptPayments && onlinePaymentsEnabled && !pending && <section className="ca-profile-panel wallet-panel">
         <h2>{tr('topup')}</h2>
         <form className="wallet-form" onSubmit={start}>
           <div><label className="cb-field-label" htmlFor="wallet-amount">{tr('amount')}</label>

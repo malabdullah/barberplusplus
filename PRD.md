@@ -101,8 +101,8 @@ that release; synthetic provider acceptance is not end-to-end provider evidence.
 
 | Feature | Test scope and production boundary |
 |---|---|
-| B-Wallet | Customer balances, top-ups, wallet/split payments and related refunds; retained in isolated Test pilots. Wallet tables/Functions were excluded from the 26 November production release. |
-| UPayments / MyFatoorah | Sandbox subscription, extra-barber-capacity and booking payments, callback/refund experiments. No live payment gateway is enabled by this PRD. |
+| B-Wallet | Customer balances, top-ups, wallet/split payments and related refunds; retained in isolated Test pilots. Wallet tables/Functions were excluded from the 26 November production release. Draft (3 December, not merged or deployed): carry the Test code onto `main` with Live off, Account showing "B-Wallet — Soon", and a Test-only pause that stops new payments but keeps reconciliation and refunds. See [payments Live readiness](docs/payments-live-readiness.md). |
+| UPayments / MyFatoorah | Sandbox subscription, extra-barber-capacity and booking payments, callback/refund experiments. UPayments is being removed (PR 202, open). MyFatoorah sandbox only; no Live MyFatoorah configuration exists and the same draft keeps every Live payment Function closed. No live payment gateway is enabled by this PRD. |
 | Shop payment choices | Pay at shop, online or both, including associated manual-approval payment journeys; remains part of payment pilots. Do not confuse this with released staff completion-method recording. |
 | Design previews | Synthetic `/design/*` subscription/billing previews are Test-only; they are not evidence of a real charge or entitlement. |
 | Native Test wallet scope | iOS Test 61/62 wallet work is separate from the Website pilot and retained local-only deltas require platform-owner reconciliation/approved transfer. Staged iOS 1.2.0 (34) is local/unuploaded and excludes wallet; none of this grants Live publication. See the native handoff through Apps Manager. |
@@ -121,7 +121,7 @@ flags and migrations before testing or promoting any Test work.
 | Help Center and Feature Requests | Separately deferred; Contact Support does not implement these systems. |
 | Live online payment launch | Requires separate acceptance, credentials/configuration, reconciliation and production authorization. Sandbox success is not live availability. |
 | Native customer/staff delivery | Separate coordinator-managed assignments and platform acceptance. This website PRD does not claim no native implementation exists, nor certify any store release. Obtain current platform status through Apps Manager. |
-| B-Wallet and online payments | Intentionally postponed by the owner (30 November) and kept in separate GitHub branches for later implementation. See 2.2. |
+| B-Wallet and online payments | Postponed by the owner on 30 November. On 3 December the owner approved preparing a payments-off draft PR for Codex review. Live activation still needs a reviewed production database release, a Live MyFatoorah configuration, merchant approval and an owner-approved small real payment and refund. See 2.2. |
 | Demo shops in production | The public "Atlas Grooming (Demo)" shops stay for testing; the owner will have them removed later. |
 | Broader finance/accounting scope | Automatic bank transfers, payroll/tax filing, inventory and complete accounting are outside the recorded manual-finance/settlement scope. |
 
