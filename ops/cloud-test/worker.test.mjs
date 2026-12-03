@@ -200,5 +200,18 @@ test('website error reports relay only to the configured Sentry project, behind 
     assert.equal(sent[0].url,'https://o123.ingest.de.sentry.io/api/456/envelope/');
     assert.deepEqual([...new Headers(sent[0].headers).keys()],['content-type']);
     assert.equal(sent[0].body,report(dsn));
+    // A secret saved with a trailing newline still works.
+    assert.equal((await worker.fetch(post(report(dsn)),{...env,SENTRY_DSN_WEB:`${dsn}\n`})).status,200);
+    // Chunked bodies without a length are cut off at the limit.
+    const big = new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(report(dsn,'x'.repeat(300 * 1024))));controller.close();}});
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body:big,duplex:'half',headers:{authorization}}),configured)).status,413);
+    // Sentry's rate limit is passed back so the browser backs off.
+    globalThis.fetch = async () => new Response(null,{status:429,headers:{'Retry-After':'60','X-Sentry-Rate-Limits':'60:error:organization'}});
+    const limited = await worker.fetch(post(report(dsn)),configured);
+    assert.equal(limited.status,429);
+    assert.equal(limited.headers.get('retry-after'),'60');
+    assert.equal(limited.headers.get('x-sentry-rate-limits'),'60:error:organization');
+    globalThis.fetch = async () => { throw new Error('down'); };
+    assert.equal((await worker.fetch(post(report(dsn)),configured)).status,502);
   } finally { globalThis.fetch = original; }
 });

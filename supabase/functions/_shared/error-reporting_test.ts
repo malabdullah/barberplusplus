@@ -50,7 +50,7 @@ Deno.test('a thrown error is reported without personal data and still thrown', a
   }
   const [header, item, event] = body.split('\n').map((line) => JSON.parse(line));
   assert(header.dsn === dsn && item.type === 'event', 'bad envelope header');
-  assert(event.environment === 'cloud-test' && event.release === 'abc123', 'bad environment or release');
+  assert(event.environment === 'test' && event.release === 'abc123', 'bad environment or release');
   assert(event.tags.function === 'customer-booking' && event.request.url === '/functions/v1/customer-booking', 'bad tags or path');
   assert(event.user === undefined && event.request.headers === undefined && event.request.data === undefined, 'request details must be dropped');
   assert(event.exception.values[0].value.includes('[email]'), 'message must be scrubbed, not dropped');
@@ -87,4 +87,22 @@ Deno.test('a failing Sentry call never changes the response', async () => {
 Deno.test('scrubbing keeps dates and diagnostic numbers', () => {
   assert(scrubText('HTTP 503 on 2026-12-03 code 23505') === 'HTTP 503 on 2026-12-03 code 23505', scrubText('HTTP 503 on 2026-12-03 code 23505'));
   assert(scrubText('see https://a.example/pay?paymentId=1#x') === 'see https://a.example/pay', 'query must be stripped');
+});
+
+Deno.test('server scrubbing matches the website rules for Arabic digits, tokens, IPs and long text', () => {
+  for (const leak of ['٩٩٨٨٧٧٦٦', '(+965) 9876.5432', 'refresh_token=abcd1234xy', '203.0.113.9', '2001:db8::1']) {
+    const text = scrubText(`x ${leak} y`);
+    assert(!text.includes(leak.replace('refresh_token=', '')) && !text.includes('203.0') && !text.includes('db8'), `${leak} -> ${text}`);
+  }
+  const started = performance.now();
+  const text = scrubText(`${'a'.repeat(100000)}@${'b'.repeat(100000)}`);
+  assert(performance.now() - started < 200 && text.length < 4100, 'long text must be fast and bounded');
+});
+
+Deno.test('a deliberate 503 is not reported', async () => {
+  const rec = recorder();
+  await withErrorReporting('f', () => new Response(null, { status: 503 }), {
+    env: env({ APP_ENV: 'cloud-test', SENTRY_DSN_FUNCTIONS: dsn }), send: rec.send, background: rec.background,
+  })(new Request('https://x.test/'));
+  assert(Number(rec.sent.length) === 0, '503 must not report');
 });

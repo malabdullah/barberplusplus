@@ -2,41 +2,63 @@
 // browser. It errs toward removing too much: a report with a redacted number
 // is still useful, a report with a customer's phone number is a leak.
 
-const SENSITIVE_KEY = /(pass(word|code)?|secret|token|auth|cookie|session|e-?mail|phone|mobile|msisdn|whatsapp|(^|_|-)name$|^name|address|street|card|pan$|cvv|cvc|iban|account_?number|otp|code$|share|public_?id|customer|contact|api_?key|apikey|signature|invoice|payment_?id)/i;
-
+// Field names are compared lower-case with _ - . and spaces removed, so
+// customer_phone, customerPhone and customer-phone all match.
+const SENSITIVE_KEY = /(password|passcode|secret|token|auth|cookie|session|email|phone|mobile|msisdn|whatsapp|address|street|card|cvv|cvc|iban|accountnumber|otp|share|publicid|customer|contact|apikey|signature|invoice|paymentid|clientip|^ip$|^user$|^code$|^pan$)/;
 // Diagnostic fields that look sensitive by name but never hold personal data.
-const SAFE_KEYS = new Set(['status_code', 'method', 'level', 'category', 'type']);
+const SAFE_KEYS = new Set(['statuscode', 'method', 'level', 'category', 'type', 'filename', 'functionname', 'classname', 'componentname', 'modulename', 'typename', 'appname']);
+const normalizeKey = (key) => key.toLowerCase().replace(/[_\-. ]/g, '');
+const sensitiveKey = (key) => {
+  const name = normalizeKey(key);
+  return !SAFE_KEYS.has(name) && (SENSITIVE_KEY.test(name) || name.endsWith('name'));
+};
 
-// Order matters: tokens and emails before the generic digit rules.
+// Digits in English, Arabic-Indic and Persian forms: customers type all three.
+const D = '[0-9٠-٩۰-۹]';
+const NOT_DIGIT_BEFORE = '(?<![0-9٠-٩۰-۹\\w])';
+const NOT_DIGIT_AFTER = '(?![0-9٠-٩۰-۹])';
+const MAX_INPUT = 4000;
+
+// Keeps ISO dates readable: they look like digit runs but are not personal.
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+
+// Order matters: tokens, emails, IDs and IP addresses before the digit rules.
+// Every repeat is bounded so long input cannot make scrubbing slow.
 const TEXT_RULES = [
-  [/\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]{4,}\b/g, '[token]'],
-  [/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, '$1 [token]'],
-  [/\bsb_(publishable|secret)_[\w-]+/g, '[key]'],
-  [/\b((?:pass(?:word)?|token|secret|key|code|otp|apikey|api_key)\s*[=:]\s*)[^\s&,;"']+/gi, '$1[redacted]'],
-  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'],
+  [/\beyJ[\w-]{4,2000}\.[\w-]{4,2000}\.[\w-]{4,2000}/g, '[token]'],
+  [/\b(Bearer|Basic)\s{1,5}[\w.~+/=-]{8,2000}/gi, '$1 [token]'],
+  [/\bsb_(publishable|secret)_[\w-]{1,200}/g, '[key]'],
+  [/((?:[a-z]{1,20}_){0,3}(?:pass(?:word)?|token|secret|key|code|otp|apikey|jwt)\s{0,3}[=:]\s{0,3})[^\s&,;"']{1,2000}/gi, '$1[redacted]'],
+  [/[\w.+-]{1,64}@[\w-]{1,253}(?:\.[\w-]{1,63}){1,10}/g, '[email]'],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]'],
-  [/\b[0-9a-f]{32,}\b/gi, '[secret]'],
-  [/\b[A-Za-z0-9+/_-]{40,}={0,2}/g, '[secret]'],
-  [/\b(?:\d[ -]?){12,18}\d\b/g, '[number]'],
-  // Dates (2026-12-03) look like digit runs but are not personal.
-  [/(?:\+|\b00)?\d(?:[\s-]?\d){6,}\b/g, (match) => (/^\d{4}-\d{2}-\d{2}$/.test(match) ? match : '[phone]')],
+  [/\b[0-9a-f]{32,4000}\b/gi, '[secret]'],
+  [/\b[A-Za-z0-9+/_-]{40,4000}={0,2}/g, '[secret]'],
+  [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]'],
+  [/(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/gi, (match) => (match.includes('::') || match.split(':').length === 8 ? '[ip]' : match)],
+  [new RegExp(`${NOT_DIGIT_BEFORE}${D}(?:[ -]?${D}){12,18}${NOT_DIGIT_AFTER}`, 'g'), '[number]'],
+  [new RegExp(`(?:\\(?\\+|${NOT_DIGIT_BEFORE}00|\\()?${NOT_DIGIT_BEFORE}${D}(?:[\\s.()-]{0,2}${D}){6,18}${NOT_DIGIT_AFTER}`, 'g'), '[phone]'],
 ];
 
 // Keeps the path of a URL, never its query string or fragment, where payment
 // returns, sign-in callbacks and shared booking links carry their secrets.
-const URL_WITH_PARAMS = /\b(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/gi;
+const URL_WITH_PARAMS = /\b(https?:\/\/[^\s?#"'<>]{1,2000})[?#][^\s"'<>]{0,4000}/gi;
+const PATH_WITH_PARAMS = /(^|[\s"'(=])(\/[^\s?#"'<>]{0,2000})[?#][^\s"'<>]{0,4000}/g;
 
-export const stripUrl = (value) => {
-  if (typeof value !== 'string') return value;
-  return scrubText(value.split(/[?#]/)[0]);
-};
-
-export const scrubText = (value) => {
-  if (typeof value !== 'string') return value;
-  let text = value.replace(URL_WITH_PARAMS, '$1');
+const applyRules = (value) => {
+  const capped = value.length > MAX_INPUT ? value.slice(0, MAX_INPUT) : value;
+  const dates = [];
+  let text = capped
+    .replace(URL_WITH_PARAMS, '$1')
+    .replace(PATH_WITH_PARAMS, '$1$2')
+    .replace(ISO_DATE, (date) => { dates.push(date); return `\uE000${dates.length - 1}\uE000`; });
   for (const [pattern, replacement] of TEXT_RULES) text = text.replace(pattern, replacement);
-  return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+  text = text.replace(/\uE000(\d+)\uE000/g, (_, index) => dates[Number(index)]);
+  return value.length > MAX_INPUT ? `${text}…[truncated]` : text;
 };
+
+export const scrubText = (value) => (typeof value === 'string' ? applyRules(value) : value);
+
+export const stripUrl = (value) => (typeof value === 'string' ? scrubText(value.slice(0, MAX_INPUT).split(/[?#]/)[0]) : value);
 
 export const scrubValue = (value, depth = 0) => {
   if (depth > 6) return '[truncated]';
@@ -45,7 +67,7 @@ export const scrubValue = (value, depth = 0) => {
   if (value && typeof value === 'object') {
     const result = {};
     for (const [key, item] of Object.entries(value)) {
-      result[key] = !SAFE_KEYS.has(key) && SENSITIVE_KEY.test(key) ? '[redacted]'
+      result[key] = sensitiveKey(key) ? '[redacted]'
         : /url$|^to$|^from$|href|path/i.test(key) && typeof item === 'string' ? stripUrl(item)
           : scrubValue(item, depth + 1);
     }

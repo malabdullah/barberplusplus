@@ -26,23 +26,47 @@ async function equal(a, b) {
 // gateway to send anything else.
 const SENTRY_DSN = /^https:\/\/([0-9a-f]{32})@(o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io)\/(\d+)$/;
 const MAX_REPORT_BYTES = 256 * 1024;
+async function readLimited(request) {
+  if (Number(request.headers.get('content-length') || 0) > MAX_REPORT_BYTES || !request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_REPORT_BYTES) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
+  return body;
+}
 async function relayErrorReport(request, env) {
-  const target = SENTRY_DSN.exec(env.SENTRY_DSN_WEB || '');
+  const dsn = (env.SENTRY_DSN_WEB || '').trim();
+  const target = SENTRY_DSN.exec(dsn);
   if (!target || request.method !== 'POST') return new Response('Not found', {status:404});
-  if (Number(request.headers.get('content-length') || 0) > MAX_REPORT_BYTES) return new Response('Too large', {status:413});
-  const body = new Uint8Array(await request.arrayBuffer());
-  if (body.length > MAX_REPORT_BYTES) return new Response('Too large', {status:413});
+  const body = await readLimited(request);
+  if (!body) return new Response('Too large', {status:413});
   let header;
   try {
     const end = body.indexOf(10);
     header = JSON.parse(new TextDecoder().decode(end === -1 ? body : body.subarray(0, end)));
   } catch { return new Response('Bad report', {status:400}); }
-  if (header?.dsn !== env.SENTRY_DSN_WEB) return new Response('Unknown project', {status:403});
+  if (header?.dsn !== dsn) return new Response('Unknown project', {status:403});
   const [, , host, project] = target;
-  const response = await fetch(`https://${host}/api/${project}/envelope/`, {
+  const upstream = await fetch(`https://${host}/api/${project}/envelope/`, {
     method:'POST', body, headers:{'Content-Type':'application/x-sentry-envelope'}, signal:AbortSignal.timeout(10000),
   }).catch(() => null);
-  return new Response(null, {status:response?.ok ? 200 : 502});
+  if (!upstream) return new Response(null, {status:502});
+  // Pass Sentry's rate limits back so the browser SDK backs off.
+  const headers = new Headers();
+  for (const name of ['x-sentry-rate-limits', 'retry-after']) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(null, {status:upstream.status, headers});
 }
 
 export default {

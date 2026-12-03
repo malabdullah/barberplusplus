@@ -3,8 +3,9 @@ import { serve } from 'https://deno.land/std@0.208.0/http/server.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2.89.0';
 import { getAppUrl } from '../_shared/environment.ts';
 import { createAuthRateLimiterHandler } from './handler.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 
-serve(withCloudTestGateway(createAuthRateLimiterHandler({
+serve(withErrorReporting('auth-rate-limiter', withCloudTestGateway(createAuthRateLimiterHandler({
   appUrl: getAppUrl(),
   checkLimit: async (parameters) => {
     const supabase = createClient(
@@ -13,4 +14,4 @@ serve(withCloudTestGateway(createAuthRateLimiterHandler({
     );
     return await supabase.rpc('check_auth_rate_limit', parameters);
   },
-})));
+}))));

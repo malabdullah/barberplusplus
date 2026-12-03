@@ -41,12 +41,12 @@ describe('error reporting', () => {
     await reporting.initErrorReporting();
     expect(init).toHaveBeenCalledTimes(1);
     const options = init.mock.calls[0][0];
-    expect(options).toMatchObject({ dsn, environment: 'cloud-test', release: 'abc', tunnel: '/test-monitoring', sendDefaultPii: false });
+    expect(options).toMatchObject({ dsn, environment: 'test', release: 'abc', tunnel: '/test-monitoring', sendDefaultPii: false });
     expect(options.tracesSampleRate).toBeUndefined();
     expect(options).not.toHaveProperty('replaysSessionSampleRate');
     expect(options.beforeSend).toBe(scrubEvent);
     expect(options.beforeBreadcrumb).toBe(scrubBreadcrumb);
     const integrations = options.integrations([{ name: 'Breadcrumbs' }, { name: 'BrowserSession' }, { name: 'Console' }, { name: 'GlobalHandlers' }]);
-    expect(integrations).toEqual([{ name: 'GlobalHandlers' }, { name: 'Breadcrumbs', options: { dom: false, sentry: false } }]);
+    expect(integrations).toEqual([{ name: 'GlobalHandlers' }, { name: 'Breadcrumbs', options: { console: false, dom: false, sentry: false } }]);
   });
 });

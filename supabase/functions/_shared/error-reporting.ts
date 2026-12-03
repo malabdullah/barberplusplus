@@ -19,26 +19,51 @@ type Options = {
 const DSN = /^https:\/\/([0-9a-f]{32})@(o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io)\/(\d+)$/;
 
 // Same rules as the website's scrubber (src/utils/errorReportScrubber.js).
+// Digits in English, Arabic-Indic and Persian forms: customers type all three.
+const D = '[0-9٠-٩۰-۹]';
+const NOT_DIGIT_BEFORE = '(?<![0-9٠-٩۰-۹\\w])';
+const NOT_DIGIT_AFTER = '(?![0-9٠-٩۰-۹])';
+const MAX_INPUT = 4000;
+
+// Keeps ISO dates readable: they look like digit runs but are not personal.
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+
+// Order matters: tokens, emails, IDs and IP addresses before the digit rules.
+// Every repeat is bounded so long input cannot make scrubbing slow.
 const TEXT_RULES: [RegExp, string | ((match: string) => string)][] = [
-  [/\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]{4,}\b/g, '[token]'],
-  [/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, '$1 [token]'],
-  [/\bsb_(publishable|secret)_[\w-]+/g, '[key]'],
-  [/\b((?:pass(?:word)?|token|secret|key|code|otp|apikey|api_key)\s*[=:]\s*)[^\s&,;"']+/gi, '$1[redacted]'],
-  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'],
+  [/\beyJ[\w-]{4,2000}\.[\w-]{4,2000}\.[\w-]{4,2000}/g, '[token]'],
+  [/\b(Bearer|Basic)\s{1,5}[\w.~+/=-]{8,2000}/gi, '$1 [token]'],
+  [/\bsb_(publishable|secret)_[\w-]{1,200}/g, '[key]'],
+  [/((?:[a-z]{1,20}_){0,3}(?:pass(?:word)?|token|secret|key|code|otp|apikey|jwt)\s{0,3}[=:]\s{0,3})[^\s&,;"']{1,2000}/gi, '$1[redacted]'],
+  [/[\w.+-]{1,64}@[\w-]{1,253}(?:\.[\w-]{1,63}){1,10}/g, '[email]'],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]'],
-  [/\b[0-9a-f]{32,}\b/gi, '[secret]'],
-  [/\b[A-Za-z0-9+/_-]{40,}={0,2}/g, '[secret]'],
-  [/\b(?:\d[ -]?){12,18}\d\b/g, '[number]'],
-  [/(?:\+|\b00)?\d(?:[\s-]?\d){6,}\b/g, (match) => (/^\d{4}-\d{2}-\d{2}$/.test(match) ? match : '[phone]')],
+  [/\b[0-9a-f]{32,4000}\b/gi, '[secret]'],
+  [/\b[A-Za-z0-9+/_-]{40,4000}={0,2}/g, '[secret]'],
+  [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]'],
+  [/(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/gi, (match: string) => (match.includes('::') || match.split(':').length === 8 ? '[ip]' : match)],
+  [new RegExp(`${NOT_DIGIT_BEFORE}${D}(?:[ -]?${D}){12,18}${NOT_DIGIT_AFTER}`, 'g'), '[number]'],
+  [new RegExp(`(?:\\(?\\+|${NOT_DIGIT_BEFORE}00|\\()?${NOT_DIGIT_BEFORE}${D}(?:[\\s.()-]{0,2}${D}){6,18}${NOT_DIGIT_AFTER}`, 'g'), '[phone]'],
 ];
-const URL_WITH_PARAMS = /\b(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/gi;
+
+// Keeps the path of a URL, never its query string or fragment, where payment
+// returns, sign-in callbacks and shared booking links carry their secrets.
+const URL_WITH_PARAMS = /\b(https?:\/\/[^\s?#"'<>]{1,2000})[?#][^\s"'<>]{0,4000}/gi;
+const PATH_WITH_PARAMS = /(^|[\s"'(=])(\/[^\s?#"'<>]{0,2000})[?#][^\s"'<>]{0,4000}/g;
+
+const applyRules = (value: string) => {
+  const capped = value.length > MAX_INPUT ? value.slice(0, MAX_INPUT) : value;
+  const dates: string[] = [];
+  let text = capped
+    .replace(URL_WITH_PARAMS, '$1')
+    .replace(PATH_WITH_PARAMS, '$1$2')
+    .replace(ISO_DATE, (date) => { dates.push(date); return `\uE000${dates.length - 1}\uE000`; });
+  for (const [pattern, replacement] of TEXT_RULES) text = text.replace(pattern, replacement as string);
+  text = text.replace(/\uE000(\d+)\uE000/g, (_: string, index: string) => dates[Number(index)]);
+  return value.length > MAX_INPUT ? `${text}…[truncated]` : text;
+};
 
 export function scrubText(value: unknown): string {
-  let text = String(value ?? '').replace(URL_WITH_PARAMS, '$1');
-  for (const [pattern, replacement] of TEXT_RULES) {
-    text = text.replace(pattern, replacement as string);
-  }
-  return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+  return applyRules(String(value ?? ''));
 }
 
 function frames(stack: string | undefined) {
@@ -82,7 +107,7 @@ export function errorReporter(name: string, options: Options = {}) {
   const target = env.get('APP_ENV') === 'cloud-test' ? DSN.exec(dsn) : null;
   if (!target) return null;
   const [, key, host, project] = target;
-  const config = { environment: 'cloud-test', release: env.get('SENTRY_RELEASE')?.trim() || 'functions' };
+  const config = { environment: 'test', release: env.get('SENTRY_RELEASE')?.trim() || 'functions' };
   const send = options.send ?? fetch;
   const background = options.background
     ?? (typeof EdgeRuntime !== 'undefined' ? (work: Promise<unknown>) => EdgeRuntime!.waitUntil(work) : (work: Promise<unknown>) => void work);
@@ -109,14 +134,16 @@ export function errorReporter(name: string, options: Options = {}) {
 }
 
 // Reports thrown errors (then rethrows them, so behaviour is unchanged) and
-// server-error answers (5xx). Client errors (4xx) are normal and not reported.
+// server-error answers (5xx except the deliberate 503). Client errors (4xx)
+// are normal and not reported.
 export function withErrorReporting(name: string, handler: Handler, options: Options = {}): Handler {
   const report = errorReporter(name, options);
   if (!report) return handler;
   return async (req: Request) => {
     try {
       const response = await handler(req);
-      if (response.status >= 500) report(req, null, response.status);
+      // 503 is the deliberate "turned off here" answer, not a fault.
+      if (response.status >= 500 && response.status !== 503) report(req, null, response.status);
       return response;
     } catch (error) {
       report(req, error);

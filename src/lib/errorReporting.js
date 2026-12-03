@@ -9,7 +9,8 @@ export const errorReportingEnabled = appConfig.environment === 'cloud-test' && B
 
 export const sentryOptions = (config = appConfig) => ({
   dsn: config.sentryDsn,
-  environment: config.environment,
+  // One environment name across website, server and apps.
+  environment: 'test',
   release: config.release,
   tunnel: '/test-monitoring',
   sendDefaultPii: false,
@@ -26,7 +27,7 @@ export const sentryOptions = (config = appConfig) => ({
 export const initErrorReporting = async () => {
   if (!errorReportingEnabled) return null;
   try {
-    // Destructured so the build keeps only what is used here.
+    // Loaded on demand: Live and visitors without reporting never download it.
     const { init, breadcrumbsIntegration } = await import('@sentry/browser');
     init({
       ...sentryOptions(),
@@ -34,7 +35,7 @@ export const initErrorReporting = async () => {
         ...defaults.filter((integration) => !['Breadcrumbs', 'BrowserSession', 'Console'].includes(integration.name)),
         // Network and page-change breadcrumbs only (scrubbed); no clicks,
         // typing or console output.
-        breadcrumbsIntegration({ dom: false, sentry: false }),
+        breadcrumbsIntegration({ console: false, dom: false, sentry: false }),
       ],
     });
     return true;

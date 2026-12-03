@@ -53,6 +53,37 @@ describe('error report scrubbing', () => {
     expect(event.exception.values[0].value).toBe('Customer [email] not found');
   });
 
+  it('catches phone numbers in Arabic digits and with dots or brackets', () => {
+    for (const phone of ['٩٩٨٨٧٧٦٦', '۹۹۸۸۷۷۶۶', '+٩٦٥ ٩٩٨٨ ٧٧٦٦', '(+965) 9876.5432', '9876.5432', '0096599887766']) {
+      expect(scrubText(`هاتف ${phone}`)).toMatch(/^هاتف \[(phone|number)\]$/);
+    }
+  });
+
+  it('redacts sign-in tokens in short addresses and text, and IP addresses', () => {
+    const text = scrubText('/customer/auth-callback#access_token=abc&refresh_token=v1abc refresh_token=abcd1234xy access_token: shorttok '
+      + 'connect 10.20.30.40:5432 from 203.0.113.9 and 2001:db8::1');
+    for (const leak of ['abc&', 'v1abc', 'abcd1234xy', 'shorttok', '10.20.30.40', '203.0.113.9', '2001:db8']) {
+      expect(text).not.toContain(leak);
+    }
+    expect(text).toContain('/customer/auth-callback');
+    expect(text).toContain('[ip]:5432');
+    expect(scrubText('at 12:30:45 on 2026-12-03 11:24 version 11.23.0')).toBe('at 12:30:45 on 2026-12-03 11:24 version 11.23.0');
+  });
+
+  it('redacts camelCase personal field names but keeps diagnostic names', () => {
+    const event = scrubEvent({ extra: { fullName: 'Sara', displayName: 'S', customerPhone: '1', barberName: 'Ali', fileName: 'app.js', statusCode: 500 } });
+    expect(event.extra).toEqual({ fullName: '[redacted]', displayName: '[redacted]', customerPhone: '[redacted]', barberName: '[redacted]', fileName: 'app.js', statusCode: 500 });
+  });
+
+  it('stays fast and bounded on very long text', () => {
+    const long = `${'a'.repeat(100000)}@${'b'.repeat(100000)}`;
+    const started = performance.now();
+    const text = scrubText(long);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(text.length).toBeLessThan(4100);
+    expect(text.endsWith('…[truncated]')).toBe(true);
+  });
+
   it('drops click, typing and console breadcrumbs', () => {
     expect(scrubBreadcrumb({ category: 'ui.input' })).toBeNull();
     expect(scrubBreadcrumb({ category: 'console', message: 'x' })).toBeNull();
