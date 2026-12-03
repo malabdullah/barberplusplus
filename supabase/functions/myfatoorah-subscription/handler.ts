@@ -14,6 +14,12 @@ type Config = {
   fetcher?: typeof fetch;
 };
 
+function withoutCheckout(value: Payload) {
+  if (!value?.attempt?.checkoutUrl) return value;
+  const { checkoutUrl: _hidden, ...attempt } = value.attempt;
+  return { ...value, attempt };
+}
+
 function reply(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
 }
@@ -174,11 +180,15 @@ export function createHandler(config: Config) {
         return reply({ attempt: current.attempt.state === 'creating' ? await create(current.attempt) : current.attempt });
       }
       const current = await config.manager(token, action === 'check' ? 'read' : action, { businessId, ...data });
-      if (action !== 'check' || !current.eligible || !current.attempt) return reply(current);
+      // While paused the page offers no way back into a checkout; an already
+      // issued provider link may still be paid and is then reconciled.
+      const paused = config.acceptsNew !== true;
+      const shown = (value: any) => paused ? withoutCheckout({ ...value, paymentsPaused: true }) : value;
+      if (action !== 'check' || !current.eligible || !current.attempt) return reply(shown(current));
       // Callback hints never select another business or another attempt.
       if (data.attemptId && data.attemptId !== current.attempt.id) throw new Error('MYFATOORAH_PROVIDER_MISMATCH');
-      return reply({ ...current, attempt: current.attempt.state === 'pending'
-        ? await check(current.attempt, data.paymentId) : current.attempt });
+      return reply(shown({ ...current, attempt: current.attempt.state === 'pending'
+        ? await check(current.attempt, data.paymentId) : current.attempt }));
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       const code = /^(MYFATOORAH|BILLING)_[A-Z_]+$/.test(message) || message === PAYMENTS_PAUSED ? message

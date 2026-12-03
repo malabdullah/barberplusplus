@@ -132,6 +132,15 @@ describe('one-page guest booking', () => {
     expect(screen.queryByRole('radio', { name: 'B-Wallet', exact: true })).not.toBeInTheDocument();
     expect(screen.getByText('Pay at the shop')).toBeInTheDocument();
   });
+  it('tells customers of an online-only shop that online payment is temporarily unavailable during a pause', async () => {
+    runtime.onlinePaymentsEnabled = true;
+    customerBookingService.getSlots.mockResolvedValue({
+      slots: ['10:00'], online_payment: false, wallet_payment: false, approval_payment: false, pay_at_shop: false, payments_paused: true,
+    });
+    await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
+    expect(screen.getByText(en.customerBooking.errors.PAYMENTS_PAUSED)).toBeInTheDocument();
+    expect(screen.queryByText('Pay at the shop')).not.toBeInTheDocument();
+  });
   it('resets the branch and appointment when changing city, and supports search and empty results', async () => {
     await chooseAppointment(); click('Edit: Shop');
     fireEvent.change(screen.getByLabelText('Search shops'), { target: { value: 'missing' } });

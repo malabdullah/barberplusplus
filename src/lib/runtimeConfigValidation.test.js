@@ -19,9 +19,15 @@ describe('validateRuntimeConfig', () => {
     expect(validateRuntimeConfig(config).paymentsPaused).toBe(false);
     expect(validateRuntimeConfig({ ...config, payments: null }).paymentsPaused).toBe(false);
     expect(validateRuntimeConfig({ ...config, payments: { paused: false } }).paymentsPaused).toBe(false);
-    for (const payments of [{ paused: true }, {}, { paused: 'false' }, 'paused', true]) {
-      expect(validateRuntimeConfig({ ...config, payments }).paymentsPaused).toBe(true);
+    expect(validateRuntimeConfig({ ...config, payments: {} }).paymentsPaused).toBe(false);
+    for (const payments of [{ paused: true }, { paused: 'false' }, 'paused', true, []]) {
+      const result = validateRuntimeConfig({ ...config, payments });
+      expect([result.paymentsPaused, result.customerPaymentsPaused, result.subscriptionPaymentsPaused]).toEqual([true, true, true]);
     }
+    const customer = validateRuntimeConfig({ ...config, payments: { customerPaused: true } });
+    expect([customer.paymentsPaused, customer.customerPaymentsPaused, customer.subscriptionPaymentsPaused]).toEqual([false, true, false]);
+    const subscriptions = validateRuntimeConfig({ ...config, payments: { subscriptionsPaused: 1 } });
+    expect([subscriptions.customerPaymentsPaused, subscriptions.subscriptionPaymentsPaused]).toEqual([false, true]);
   });
   it('accepts loopback HTTP for development', () => {
     expect(validateRuntimeConfig({

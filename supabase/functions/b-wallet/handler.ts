@@ -23,6 +23,12 @@ type Config = {
   rpc: (action: string, id: string | null, data: Data) => Promise<unknown>;
 };
 
+function withoutCheckout(topup: Topup | null) {
+  if (!topup) return topup;
+  const { checkoutUrl: _hidden, ...rest } = topup as Topup & { checkoutUrl?: string };
+  return rest;
+}
+
 function json(status: number, data: unknown) {
   return new Response(JSON.stringify(data), {
     status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -119,14 +125,16 @@ export function createWalletHandler(config: Config) {
       let body;
       try { body = JSON.parse(await bodyText(req)); } catch { return json(400, { error: 'WALLET_INVALID' }); }
       if (body?.action === 'latest') {
-        return json(200, { topup: await config.rpc('latest', null, identity), acceptsNew: config.acceptsNew === true });
+        const latest = await config.rpc('latest', null, identity) as Topup | null;
+        return json(200, config.acceptsNew === true ? { topup: latest, acceptsNew: true } : { topup: withoutCheckout(latest), acceptsNew: false });
       }
       if (typeof body?.id !== 'string' || !uuid.test(body.id)) return json(400, { error: 'WALLET_INVALID' });
       if (body.action === 'check') {
         const topup = await config.rpc('read', body.id, identity) as Topup | null;
         if (!topup) return json(404, { error: 'WALLET_NOT_FOUND' });
         if (['pending', 'review'].includes(topup.state)) await reconcile(body.id);
-        return json(200, { topup: await config.rpc('read', body.id, identity) });
+        const current = await config.rpc('read', body.id, identity) as Topup | null;
+        return json(200, config.acceptsNew === true ? { topup: current } : { topup: withoutCheckout(current), acceptsNew: false });
       }
       // Paused or unconfigured: no new top-up and no resumed checkout. A top-up
       // already paid at MyFatoorah is still credited by 'check' and the sweep.
@@ -134,7 +142,7 @@ export function createWalletHandler(config: Config) {
         // A retry of a top-up that already exists gets it back read-only; only
         // a brand-new top-up is refused.
         const existing = await config.rpc('read', body.id, identity) as Topup | null;
-        return existing ? json(200, { topup: existing }) : json(403, { error: 'WALLET_DISABLED' });
+        return existing ? json(200, { topup: withoutCheckout(existing), acceptsNew: false }) : json(403, { error: 'WALLET_DISABLED' });
       }
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });

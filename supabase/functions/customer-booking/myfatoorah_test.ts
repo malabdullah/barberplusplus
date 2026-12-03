@@ -296,11 +296,13 @@ Deno.test('a payment pause offers pay at the shop and refuses every new online p
     start: () => { used.push('start'); return Promise.resolve(null); },
     requestApproval: () => { used.push('requestApproval'); return Promise.resolve(null); },
     approvalCheckout: () => { used.push('approvalCheckout'); return Promise.resolve(null); },
-    check: (cap: string) => { used.push('check'); return Promise.resolve(cap === capability ? { id, state: 'paid' } : null); },
+    check: (cap: string) => { used.push('check'); return Promise.resolve(cap === capability ? { id, state: 'paid' } : cap === pendingCap ? { id, state: 'pending', checkoutUrl: 'https://demo.myfatoorah.com/KWT/ie/x' } : null); },
   };
   const fresh = '33333333-3333-4333-8333-333333333333';
+  const pendingCap = '44444444-4444-4444-8444-444444444444';
   for (const paused of [websiteBookingPayments(adapter, () => Promise.resolve({})), websiteBookingPayments(adapter, () => Promise.resolve({}), false)]) {
-    assert.deepEqual(await paused.slots({}), { slots: ['10:00'], pay_at_shop: true, online_payment: false, wallet_payment: false, approval_payment: false });
+    assert.equal(paused.paused, true);
+    assert.deepEqual(await paused.slots({}), { slots: ['10:00'], pay_at_shop: true, online_payment: false, wallet_payment: false, approval_payment: false, payments_paused: true });
     await assert.rejects(async () => await paused.start({ id }, fresh), /PAYMENTS_PAUSED/);
     await assert.rejects(async () => await paused.start({ id }, fresh, 2500), /PAYMENTS_PAUSED/);
     await assert.rejects(async () => await paused.requestApproval!({ id }), /PAYMENTS_PAUSED/);
@@ -309,7 +311,13 @@ Deno.test('a payment pause offers pay at the shop and refuses every new online p
     assert.deepEqual(await paused.start({ id }, capability), { id, state: 'paid' });
     assert.deepEqual(await paused.approvalCheckout!(id, capability, 0, {}, 'en'), { id, state: 'paid' });
     assert.deepEqual(await paused.check(capability), { id, state: 'paid' });
+    // A pending attempt is reported without its checkout link while paused.
+    assert.deepEqual(await paused.check(pendingCap), { id, state: 'pending' });
+    assert.deepEqual(await paused.start({ id }, pendingCap), { id, state: 'pending' });
   }
+  const running = websiteBookingPayments(adapter, () => Promise.resolve({}), true);
+  assert.equal(running.paused, false);
+  assert.equal((await running.check(pendingCap) as any).checkoutUrl, 'https://demo.myfatoorah.com/KWT/ie/x');
   assert.equal(used.includes('start') || used.includes('approvalCheckout') || used.includes('requestApproval'), false);
 });
 

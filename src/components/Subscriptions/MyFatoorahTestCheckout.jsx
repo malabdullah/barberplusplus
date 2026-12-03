@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabase';
-import { appConfig, onlinePaymentsEnabled } from '../../lib/runtimeConfig';
+import { appConfig, subscriptionPaymentsEnabled } from '../../lib/runtimeConfig';
 
 export const showMyFatoorahTest = appConfig.environment === 'cloud-test'
   && appConfig.cloudTestProjectRef === 'qvkucvcjmojjbphlzlks'
@@ -43,6 +43,10 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The server reports its own pause, so a site built without the pause flag
+  // still offers no new or resumed checkout while subscriptions are paused.
+  const [serverPaused, setServerPaused] = useState(false);
+  const paymentsAllowed = subscriptionPaymentsEnabled && !serverPaused;
   const request = useRef(null);
   const operation = useRef(false);
   const mounted = useRef(false);
@@ -55,6 +59,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
         setEligible(result.eligible);
         if (result.eligible) onEligible(business.id);
         setAttempt(result.attempt);
+        setServerPaused(result.paymentsPaused === true);
       }
     }).catch(() => {
       // A transient provider status failure must not hide an existing attempt.
@@ -120,6 +125,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
     } catch (failure) {
       if (mounted.current) {
         setError(failure.message);
+        if (failure.message === 'PAYMENTS_PAUSED') setServerPaused(true);
         if (action === 'start') {
           const latest = await checkout('read', business.id).catch(() => null);
           if (mounted.current && latest?.attempt) {
@@ -160,7 +166,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
     </div>}
     {['pending', 'creating'].includes(state) && <div className="payment-actions">
       <button type="button" className="billing-secondary" disabled={busy} onClick={() => run('check')}>{label('check')}</button>
-      {attempt.checkoutUrl && onlinePaymentsEnabled && <button type="button" className="billing-secondary" disabled={busy}
+      {attempt.checkoutUrl && paymentsAllowed && <button type="button" className="billing-secondary" disabled={busy}
         onClick={() => { try { openCheckout(attempt.checkoutUrl); } catch { setError('MYFATOORAH_UNAVAILABLE'); } }}>
         {label('resume')}
       </button>}
@@ -202,7 +208,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
         </>}
         <div><dt>{label(termActive ? 'proratedTotal' : 'total')}</dt><dd><strong><bdi>{money(quote.totalFils)}</bdi></strong></dd></div>
       </dl>
-      {onlinePaymentsEnabled
+      {paymentsAllowed
         ? <button type="button" className="billing-primary" disabled={busy} onClick={() => run('start')}>{label('pay')}</button>
         : <p role="status">{label('errors.PAYMENTS_PAUSED')}</p>}
     </>}

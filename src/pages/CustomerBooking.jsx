@@ -98,6 +98,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const [paymentSelection, setPaymentMethod] = useState('shop');
   const [walletAvailable, setWalletAvailable] = useState(false);
   const [approvalPaymentAvailable, setApprovalPaymentAvailable] = useState(false);
+  const [paymentsPaused, setPaymentsPaused] = useState(false);
   const [balance, setBalance] = useState(null);
   const [splitAmount, setSplitAmount] = useState('');
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -314,7 +315,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   useEffect(() => {
     if (!checkingAvailability || !date || receipt) return undefined;
     let active = true;
-    setSlotsLoading(true); setSlots([]); setBookingPolicy(null); setConfirmationRequired(false); setOnlineAvailable(false); setWalletAvailable(false); setApprovalPaymentAvailable(false); setPayAtShopAllowed(true); setSlotError(false);
+    setSlotsLoading(true); setSlots([]); setBookingPolicy(null); setConfirmationRequired(false); setOnlineAvailable(false); setWalletAvailable(false); setApprovalPaymentAvailable(false); setPaymentsPaused(false); setPayAtShopAllowed(true); setSlotError(false);
     customerBookingService.getSlots({ branchId, barberId, serviceIds: serviceKey.split(','), date, ...(packageOfferId ? { packageOfferId } : {}) })
       .then(async result => { if (active && !pageLeaving.current) {
         if (!packageOfferId && Number.isFinite(result.duration) && result.duration !== duration) { setTime(''); setError('PRICE_CHANGED'); await recoverUnavailableSelection(() => active, true); return; }
@@ -323,7 +324,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           await recoverUnavailableSelection(() => active, true);
           return;
         }
-        const available = draft?.bookingMode === 'time' ? result.slots.filter(slot => slot >= draft.rangeStart && slot <= draft.rangeEnd) : result.slots; setSlots(available); setPackageQuote(result.package_quote || null); setBookingPolicy(result.booking_policy || null); setConfirmationRequired(result.confirmation_required === true); setOnlineAvailable(result.online_payment === true); setPayAtShopAllowed(result.pay_at_shop !== false); setWalletAvailable(result.wallet_payment === true); setApprovalPaymentAvailable(result.approval_payment === true || result.wallet_payment === true); setTime(current => available.includes(current) ? current : ''); if (time && !available.includes(time)) { openPanel('time'); setError('SLOT_UNAVAILABLE'); } } })
+        const available = draft?.bookingMode === 'time' ? result.slots.filter(slot => slot >= draft.rangeStart && slot <= draft.rangeEnd) : result.slots; setSlots(available); setPackageQuote(result.package_quote || null); setBookingPolicy(result.booking_policy || null); setConfirmationRequired(result.confirmation_required === true); setOnlineAvailable(result.online_payment === true); setPayAtShopAllowed(result.pay_at_shop !== false); setWalletAvailable(result.wallet_payment === true); setApprovalPaymentAvailable(result.approval_payment === true || result.wallet_payment === true); setPaymentsPaused(result.payments_paused === true); setTime(current => available.includes(current) ? current : ''); if (time && !available.includes(time)) { openPanel('time'); setError('SLOT_UNAVAILABLE'); } } })
       .catch(async failure => {
         if (!active || pageLeaving.current) return;
         setError(failure.message);
@@ -694,7 +695,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                   {splitWallet && <label><input type="radio" name="payment-method" value="split" checked={paymentMethod === 'split'} disabled={busy} onChange={() => { setPaymentMethod('split'); setSplitAmount((Math.min(balance.fils,totalFils-1)/1000).toFixed(3)); }} />{t('bWallet.splitChoice')}</label>}
                 </fieldset> : !canRequestOnlineApproval && (payAtShopAllowed
                   ? <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
-                  : !canPayOnline && !needsOnlineAccount && <p className="cb-alert" role="status">{t('shopPayment.onlineUnavailable')}</p>)}
+                  : !canPayOnline && !needsOnlineAccount && <p className="cb-alert" role="status">{paymentsPaused ? tr('errors.PAYMENTS_PAUSED') : t('shopPayment.onlineUnavailable')}</p>)}
                 {splitWallet && paymentMethod==='split' && <div>
                   <label className="cb-field-label" htmlFor="booking-wallet-amount">{t('bWallet.walletAmount')}</label>
                   <input className="cb-input" id="booking-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />

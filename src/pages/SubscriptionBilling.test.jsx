@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 const { rpc, downloadPdf, settings } = vi.hoisted(() => ({ rpc: vi.fn(), downloadPdf: vi.fn(), settings: { user: { id: 'manager' }, theme: 'light', language: 'en' } }));
 vi.mock('../services/subscriptionBilling.service', async importOriginal => ({ ...(await importOriginal()), subscriptionRpc: rpc }));
-vi.mock('../lib/runtimeConfig', () => ({ isTest: false, onlinePaymentsEnabled: true, appConfig: {
+vi.mock('../lib/runtimeConfig', () => ({ isTest: false, subscriptionPaymentsEnabled: true, appConfig: {
   environment: 'cloud-test',
   cloudTestProjectRef: 'qvkucvcjmojjbphlzlks',
   appUrl: 'https://barber-test.alabdullah-cs.workers.dev',

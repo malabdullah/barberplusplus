@@ -31,7 +31,7 @@ async function rpc(name: string, apiKey: string, token: string, args: unknown) {
 
 Deno.serve(enabled ? createHandler({
   token: Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '',
-  acceptsNew: controls.acceptsNew,
+  acceptsNew: controls.acceptsSubscriptions,
   allowsStaff: req => boundary.allows(req),
   manager: (token, action, data) => rpc('myfatoorah_test_manager', anonKey, token, { p_action: action, p_data: data }),
   provider: (action, id, data) => rpc('myfatoorah_test_provider', serviceKey, serviceKey, { p_action: action, p_id: id, p_data: data }),

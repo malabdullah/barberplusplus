@@ -251,3 +251,15 @@ Deno.test('a pause refuses new subscription checkouts but still verifies a pendi
     assertEquals(f.captures, 1);
   }
 });
+Deno.test('while subscriptions are paused, read and check hide the checkout link and report the pause', async () => {
+  const pending = { id, state: 'pending', checkoutUrl: 'https://demo.myfatoorah.com/KWT/ie/x', createdAt: new Date().toISOString(), quote: { totalFils: 22500, paymentMethod: 'KNET' } };
+  const paused = fixture({ acceptsNew: false, manager: () => Promise.resolve({ eligible: true, attempt: pending }),
+    fetcher: () => Promise.resolve(Response.json({ IsSuccess: true, Data: { Invoice: { Id: invoice, Status: 'PENDING', ExternalIdentifier: id }, Transactions: [] } })) });
+  const read = await (await paused.send({ action: 'read' })).json();
+  assertEquals(read.paymentsPaused, true);
+  assertEquals(read.attempt.checkoutUrl, undefined);
+  const running = fixture({ acceptsNew: true, manager: () => Promise.resolve({ eligible: true, attempt: pending }) });
+  const open = await (await running.send({ action: 'read' })).json();
+  assertEquals(open.paymentsPaused, undefined);
+  assertEquals(open.attempt.checkoutUrl, pending.checkoutUrl);
+});

@@ -17,7 +17,7 @@ const controls = paymentControlsFromEnv();
 const active = environment === 'cloud-test' && controls.sandbox && boundary.enabled && token && key;
 if (active) {
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  Deno.serve(createWalletHandler({ token, acceptsNew: controls.acceptsNew, allows: boundary.allows,
+  Deno.serve(createWalletHandler({ token, acceptsNew: controls.acceptsCustomer, allows: boundary.allows,
     identify: jwt => jwt ? customerIdentity(admin, jwt) : Promise.resolve(null),
     rpc: async (action, id, data) => {
       const result = await admin.rpc('b_wallet_topup_service', { p_action: action, p_id: id, p_data: data });

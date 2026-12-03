@@ -61,7 +61,7 @@ const web = createCustomerBookingHandler({
   secret,
   phone,
   shopPaymentPolicy,
-  websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data), payments.acceptsNew) : undefined,
+  websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data), payments.acceptsCustomer) : undefined,
   checkoutPolicy: async () => {
     const result = await admin.rpc('customer_checkout_policy');
     if (result.error || !['standard', 'email_only'].includes(result.data)) throw Error('Checkout policy unavailable');

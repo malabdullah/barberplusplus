@@ -435,3 +435,33 @@ Deno.test('a paused Test payment is a clear conflict, not an outage', async () =
   assert(response.status === 409);
   assert(JSON.stringify(await response.json()) === JSON.stringify({ error: 'PAYMENTS_PAUSED' }));
 });
+
+Deno.test('during a pause an online-only shop says payment is paused; the check hides the checkout link', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
+  const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey: gate,
+    shopPaymentPolicy: true,
+    booking: async (action: string) => { if (action === 'book-at-shop') throw Error('P0001 SHOP_PAYMENT_CHANGED'); return {}; },
+    websitePaymentPilot: { paused: true, slots: async () => ({ pay_at_shop: false, online_payment: false, payments_paused: true }),
+      start: async () => { throw Error('PAYMENTS_PAUSED'); }, check: async () => ({ id: 'a', state: 'pending', accountSaved: false }) } });
+  const call = (body: unknown) => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-cloud-test-key': gate, 'x-barber-test-web': '1' }, body: JSON.stringify(body) }));
+  const { verification } = await (await call({ action: 'guest-proof', name: 'Guest Customer', phone: '50000099', countryCode: '+965' })).json();
+  const booked = await call({ action: 'book', ...selection, verification });
+  assert(booked.status === 409);
+  assert(JSON.stringify(await booked.json()) === JSON.stringify({ error: 'PAYMENTS_PAUSED' }));
+  const checked = await (await call({ action: 'online-check', capability: '22222222-2222-4222-8222-222222222222' })).json();
+  assert(checked.paymentsPaused === true && checked.attempt.state === 'pending' && checked.attempt.checkoutUrl === undefined);
+});
+
+Deno.test('without a pause an online-only shop keeps its own message', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
+  const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey: gate,
+    shopPaymentPolicy: true,
+    booking: async (action: string) => { if (action === 'book-at-shop') throw Error('P0001 SHOP_PAYMENT_CHANGED'); return {}; },
+    websitePaymentPilot: { paused: false, slots: async () => ({}), start: async () => null, check: async () => null } });
+  const call = (body: unknown) => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-cloud-test-key': gate, 'x-barber-test-web': '1' }, body: JSON.stringify(body) }));
+  const { verification } = await (await call({ action: 'guest-proof', name: 'Guest Customer', phone: '50000099', countryCode: '+965' })).json();
+  const booked = await call({ action: 'book', ...selection, verification });
+  assert(JSON.stringify(await booked.json()) === JSON.stringify({ error: 'SHOP_PAYMENT_CHANGED' }));
+});

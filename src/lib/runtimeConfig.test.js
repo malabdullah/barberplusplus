@@ -41,6 +41,7 @@ it('keeps B-Wallet and online payments off on Live, even if a config tries to re
   const runtime = await import('./runtimeConfig');
   expect(runtime.walletTestEnvironment).toBe(false);
   expect(runtime.onlinePaymentsEnabled).toBe(false);
+  expect(runtime.subscriptionPaymentsEnabled).toBe(false);
 });
 
 it('runs online payments on the hosted Test sandbox and lets a configured pause stop them', async () => {
@@ -58,4 +59,10 @@ it('runs online payments on the hosted Test sandbox and lets a configured pause 
   const paused = await import('./runtimeConfig');
   expect(paused.walletTestEnvironment).toBe(true);
   expect(paused.onlinePaymentsEnabled).toBe(false);
+  expect(paused.subscriptionPaymentsEnabled).toBe(false);
+  vi.resetModules();
+  window.__BARBER_CONFIG__ = { ...sandbox, payments: { subscriptionsPaused: true } };
+  const subscriptionsOnly = await import('./runtimeConfig');
+  expect(subscriptionsOnly.onlinePaymentsEnabled).toBe(true);
+  expect(subscriptionsOnly.subscriptionPaymentsEnabled).toBe(false);
 });

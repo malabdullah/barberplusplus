@@ -28,6 +28,8 @@ type Dependencies = {
   booking: (action: string, data: Body) => Promise<unknown>;
   shopPaymentPolicy?: boolean;
   paymentPilot?: {
+    // New payments are paused (checks, reconciliation and refunds continue).
+    paused?: boolean;
     start: (data: Body, capability: string, walletFils?: number, native?: boolean) => Promise<unknown>;
     check: (capability: string, identity?: Body) => Promise<PaymentAttempt | null>;
     requestApproval?: (data: Body) => Promise<unknown>;
@@ -86,6 +88,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
     if (!originAllowed) return reply(403, { error: 'FORBIDDEN' });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (req.method !== 'POST') return reply(405, { error: 'INVALID_REQUEST' });
+    let pausedPilot = false;
     try {
       const reader = req.body?.getReader();
       if (!reader) return reply(400, { error: 'INVALID_REQUEST' });
@@ -107,6 +110,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
         && deps.shopPaymentPolicy === true && requestsNativeWallet(req);
       const paymentClient = testWebsite || nativeWallet;
       const pilot = testWebsite ? deps.websitePaymentPilot : nativeWallet ? deps.paymentPilot : undefined;
+      pausedPilot = pilot?.paused === true;
       const applyShopPolicy = paymentClient && deps.shopPaymentPolicy;
       const online = body.action === 'online-start';
       const requestApproval = body.action === 'online-request-approval';
@@ -133,7 +137,8 @@ export function createCustomerBookingHandler(deps: Dependencies) {
           const owner = bearer && deps.customer ? await deps.customer(bearer) : null;
           if (nativeWallet && !owner) return reply(401, { error: 'AUTH_REQUIRED' });
           const attempt = await pilot.check(body.capability, owner ? { account_user_id:owner.id, session_id:owner.session_id } : {});
-          if (attempt?.state !== 'paid' || !deps.recover) return reply(200, { attempt });
+          const paymentsPaused = pilot.paused === true;
+          if (attempt?.state !== 'paid' || !deps.recover) return reply(200, { attempt, ...(paymentsPaused ? { paymentsPaused } : {}) });
           // Only the unguessable, hashed browser capability grants receipt access.
           const receipt = await deps.recover({ purpose: 'receipt', id: attempt.id, name: '', phone: '', country_code: '', expires: 0 });
           if (!receipt) throw Error('UPAYMENTS_CHECK_UNAVAILABLE');
@@ -428,7 +433,9 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       if (packageFailure) return reply(409, { error: packageFailure });
       if (/BILLING_BOOKING_UNAVAILABLE/.test(message)) return reply(409, { error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' });
       if (/SELF_BOOKING_NOT_ALLOWED/.test(message)) return reply(409, { error: 'SELF_BOOKING_NOT_ALLOWED' });
-      if (/SHOP_PAYMENT_CHANGED/.test(message)) return reply(409, { error: 'SHOP_PAYMENT_CHANGED' });
+      // During a pause an online-only shop refuses pay at the shop; say that
+      // online payment is paused rather than that the shop changed its methods.
+      if (/SHOP_PAYMENT_CHANGED/.test(message)) return reply(409, { error: pausedPilot ? 'PAYMENTS_PAUSED' : 'SHOP_PAYMENT_CHANGED' });
       if (message === 'PAYMENTS_PAUSED') return reply(409, { error: 'PAYMENTS_PAUSED' });
       if (/BOOKING_POLICY_CHANGED/.test(message)) return reply(409, { error: 'BOOKING_POLICY_CHANGED' });
       if (message === 'PHONE_RATE_LIMIT') return reply(429, { error: message });

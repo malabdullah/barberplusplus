@@ -32,4 +32,8 @@ export const walletTestEnvironment = appConfig.environment === 'cloud-test'
 // New online payments (top-ups, wallet, split, card, pay after approval and
 // subscription checkouts). A pause hides them; balances, payment checks and
 // refunds stay visible. The backend enforces the same rule on its own.
-export const onlinePaymentsEnabled = walletTestEnvironment && appConfig.paymentsPaused !== true;
+export const onlinePaymentsEnabled = walletTestEnvironment && appConfig.customerPaymentsPaused !== true;
+
+// New shop subscription and extra-place checkouts, paused separately. The
+// provider-wide pause (payments.paused) stops both.
+export const subscriptionPaymentsEnabled = walletTestEnvironment && appConfig.subscriptionPaymentsPaused !== true;

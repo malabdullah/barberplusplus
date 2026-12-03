@@ -10,9 +10,12 @@ const config = JSON.parse(await fs.readFile('wrangler.cloud-test.jsonc', 'utf8')
 if (operation === 'manifest') {
   const runtime = {environment:'cloud-test',appUrl:config.vars.APP_URL,supabaseUrl:config.vars.SUPABASE_URL,
     cloudTestProjectRef:new URL(config.vars.SUPABASE_URL).hostname.split('.')[0],supabasePublishableKey:config.vars.SUPABASE_PUBLISHABLE_KEY,release:process.env.APP_RELEASE || execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()};
-  // PAYMENTS_PAUSED=1 builds a Test site that hides new online payments. Pair it
-  // with the PAYMENTS_PAUSE_NEW Function secret; the backend enforces the pause.
-  if (process.env.PAYMENTS_PAUSED === '1') runtime.payments = {paused:true};
+  // PAYMENTS_PAUSED builds a Test site that hides new online payments: 1 (all),
+  // customer, or subscriptions. Pair it with the matching Function secret
+  // (PAYMENTS_PAUSE_NEW, _CUSTOMER or _SUBSCRIPTIONS); the backend enforces it.
+  const pause = process.env.PAYMENTS_PAUSED;
+  if (pause) runtime.payments = pause === 'customer' ? {customerPaused:true}
+    : pause === 'subscriptions' ? {subscriptionsPaused:true} : {paused:true};
   await fs.writeFile('dist/runtime-config.js', `window.__BARBER_CONFIG__ = Object.freeze(${JSON.stringify(runtime)});\n`);
   const manifest = {};
   for (const file of await fs.readdir('dist', {recursive:true})) {

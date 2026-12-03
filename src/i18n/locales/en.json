@@ -1655,7 +1655,7 @@
     },
     "errors": {
       "SHOP_PAYMENT_CHANGED": "This shop changed its payment methods. Review the available options and try again.",
-      "PAYMENTS_PAUSED": "Online payment is paused for now. You can still book and pay at the shop where the shop allows it.",
+      "PAYMENTS_PAUSED": "Online payment is temporarily unavailable. Please try again later.",
       "UPAYMENTS_NOT_AVAILABLE": "Online payment is unavailable for this appointment. Choose Pay at the shop or pick another time.",
       "UPAYMENTS_CHECK_UNAVAILABLE": "The payment page couldn’t open. Check your payment status before trying again.",
       "SELF_BOOKING_NOT_ALLOWED": "You cannot book an appointment with yourself. Choose another barber.",

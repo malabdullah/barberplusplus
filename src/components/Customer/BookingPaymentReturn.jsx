@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { bookingSessionOwner, readBookingReceipt, readOnlineBookingReceipt, saveBookingReceipt, saveOnlineBookingReceipt } from '../../utils/customerBookingDraft';
 import { customerBookingService } from '../../services/customerBooking.service';
+import { onlinePaymentsEnabled } from '../../lib/runtimeConfig';
 
 const PAYMENT_STORAGE = 'barber-test-online-booking-payment';
 export function savePendingPayment(capability) {
@@ -37,6 +38,8 @@ export function BookingPaymentReturn({ checkout: Checkout }) {
   const [busy, setBusy] = useState(Boolean(capability));
   const [unavailable, setUnavailable] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  // The server's pause wins even when this site was built without the pause flag.
+  const [serverPaused, setServerPaused] = useState(false);
   const tr = key => t('customerBooking.onlinePayment.' + key);
 
   useEffect(() => {
@@ -45,6 +48,7 @@ export function BookingPaymentReturn({ checkout: Checkout }) {
     customerBookingService.checkOnlinePayment(capability).then(result => {
       if (!active) return;
       setAttempt(result.attempt);
+      setServerPaused(result.paymentsPaused === true);
       if (result.receipt) {
         saveBookingReceipt(result.receipt);
         if (saveOnlineBookingReceipt(result.receipt)) clearPendingPayment();
@@ -58,7 +62,7 @@ export function BookingPaymentReturn({ checkout: Checkout }) {
   if (receipt) return <Checkout paidReceipt={receipt} />;
 
   const state = attempt?.state;
-  const link = state === 'pending' && onlinePaymentLink(attempt.checkoutUrl);
+  const link = state === 'pending' && onlinePaymentsEnabled && !serverPaused && onlinePaymentLink(attempt.checkoutUrl);
   const settled = !busy && !unavailable && !['creating','pending'].includes(state);
   const refundMessage = { pending: 'refundPending', refunded: 'refunded', review: 'refundNeedsReview' }[attempt?.refundState];
   const message = busy ? 'checking' : unavailable ? 'statusUnavailable' : ({
@@ -71,6 +75,7 @@ export function BookingPaymentReturn({ checkout: Checkout }) {
         <h1>{tr('statusTitle')}</h1>
         <div className="cb-account-choice">
           <p role="status">{tr(message)}</p>
+          {state === 'pending' && (serverPaused || !onlinePaymentsEnabled) && <p className="cb-helper">{t('customerBooking.errors.PAYMENTS_PAUSED')}</p>}
           <div className="cb-account-choice-actions">
             {link && <a className="cb-primary" href={link}>{tr('resume')}</a>}
             {capability && (!settled || state === 'review') && <button className="cb-secondary" type="button" disabled={busy}

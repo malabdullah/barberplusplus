@@ -22,6 +22,7 @@ function Wallet({ owner }) {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [serverPaused, setServerPaused] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const request = useRef(null);
   const running = useRef(false);
@@ -56,7 +57,7 @@ function Wallet({ owner }) {
       const link = onlinePaymentLink(result.checkoutUrl);
       if (link) window.location.assign(link);
       if (result.state === 'failed') request.current = null;
-    } catch (failure) { setError(failure.message); }
+    } catch (failure) { setError(failure.message); if (failure.message === 'WALLET_DISABLED') setServerPaused(true); }
     finally { running.current = false; setBusy(false); }
   }
   async function more() {
@@ -88,8 +89,8 @@ function Wallet({ owner }) {
           <button className="cb-secondary" type="button" onClick={() => setRefresh(count => count + 1)}>{tr('check')}</button>
         </div>}
       </section>}
-      {summary.acceptPayments && !onlinePaymentsEnabled && <p className="cb-helper" role="status">{tr('topupPaused')}</p>}
-      {summary.acceptPayments && onlinePaymentsEnabled && !pending && <section className="ca-profile-panel wallet-panel">
+      {summary.acceptPayments && (!onlinePaymentsEnabled || serverPaused) && <p className="cb-helper" role="status">{tr('topupPaused')}</p>}
+      {summary.acceptPayments && onlinePaymentsEnabled && !serverPaused && !pending && <section className="ca-profile-panel wallet-panel">
         <h2>{tr('topup')}</h2>
         <form className="wallet-form" onSubmit={start}>
           <div><label className="cb-field-label" htmlFor="wallet-amount">{tr('amount')}</label>

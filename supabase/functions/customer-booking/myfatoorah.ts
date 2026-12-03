@@ -150,20 +150,33 @@ export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahB
   const existingOrPaused = async (capability: string, owner: Data) => {
     const identity = owner.account_user_id ? { account_user_id: owner.account_user_id, session_id: owner.session_id } : {};
     const existing = await myfatoorah.check(capability, identity);
-    if (existing) return existing;
+    if (existing) return withoutCheckout(existing);
     throw Error(PAYMENTS_PAUSED);
   };
+  // While paused nothing offers a way back into a checkout; an already issued
+  // provider link may still be paid and is then reconciled as usual.
+  const withoutCheckout = (attempt: Data) => {
+    if (!attempt?.checkoutUrl) return attempt;
+    const { checkoutUrl: _hidden, ...rest } = attempt;
+    return rest;
+  };
   return {
+    paused: !acceptsNew,
     slots: async (data: Data) => {
       if (!await myfatoorah.route(data)) return { ...await shopSlots(data) as Data, ...atShop };
       const slots = await myfatoorah.slots(data) as Data;
-      return acceptsNew ? slots : { ...slots, ...atShop };
+      // The shop's own policy stands: pay at the shop stays available where the
+      // shop allows it, and an online-only shop is told payment is paused.
+      return acceptsNew ? slots : { ...slots, ...atShop, payments_paused: true };
     },
     start: async (data: Data, capability: string, wallet?: number) => {
       if (!acceptsNew) return await existingOrPaused(capability, data);
       return await myfatoorah.start(data, capability, wallet);
     },
-    check: (capability: string, identity: Data = {}) => myfatoorah.check(capability, identity),
+    check: async (capability: string, identity: Data = {}) => {
+      const attempt = await myfatoorah.check(capability, identity);
+      return acceptsNew ? attempt : withoutCheckout(attempt);
+    },
     requestApproval: (data: Data) => {
       refuseWhenPaused();
       return myfatoorah.requestApproval(data);
