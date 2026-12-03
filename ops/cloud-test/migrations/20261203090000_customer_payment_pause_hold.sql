@@ -341,7 +341,7 @@ revoke all on table payments_test.hold_release_audit, payments_test.hold_release
 create function public.payments_test_admin_holds(p_action text, p_data jsonb default '{}'::jsonb) returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '12s' set lock_timeout = '3s' as $$
 declare request uuid; booking uuid; reason text; prior payments_test.hold_release_audit%rowtype;
-  appointment public.bookings%rowtype; paused boolean; refusal text; attempt text;
+  appointment public.bookings%rowtype; paused boolean; refusal text; attempt text; prior_operation text;
 begin
   -- is_admin() is the live role (stored admin or agent) with an MFA session.
   if not public.is_admin() then raise exception 'WALLET_FORBIDDEN' using errcode='42501'; end if;
@@ -392,7 +392,15 @@ begin
     return jsonb_build_object('id', booking, 'released', false, 'error', refusal);
   end if;
   delete from payments_test.pause_resume_queue where booking_id = booking;
-  perform private.b_wallet_change_state(booking, 'cancelled', 'expired');
+  -- The same transition as an expiry, made as a staff cancellation: the
+  -- booking policy guard requires the reason on this update and records the
+  -- Admin as the actor (staff_cancellation, modified_by_*).
+  prior_operation := current_setting('barber.b_wallet_operation', true);
+  perform set_config('barber.b_wallet_operation', booking::text, true);
+  update public.bookings set status = 'cancelled', online_payment_state = 'expired',
+      staff_cancellation = jsonb_build_object('reason', reason)
+    where id = booking;
+  perform set_config('barber.b_wallet_operation', coalesce(prior_operation, ''), true);
   insert into payments_test.hold_release_audit(request_id, actor_id, booking_id, reason, attempt_state, pay_by, paused)
     values(request, auth.uid(), booking, reason, attempt, appointment.online_payment_due_at, paused);
   return jsonb_build_object('id', booking, 'released', true);

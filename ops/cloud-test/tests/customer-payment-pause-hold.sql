@@ -329,6 +329,8 @@ begin
  assert view->>'released'='true', view::text;
  assert (select status='cancelled' and online_payment_state='expired' from public.bookings where id=fresh), 'admin release cancels';
  assert (select actor_id=admin and reason='Customer asked' from payments_test.hold_release_audit where request_id=(result->>'id')::uuid), 'admin release recorded';
+ assert (select staff_cancellation->>'reason'='Customer asked' and staff_cancellation->>'actor'='admin'
+   and staff_cancellation->>'user_id'=admin::text and modified_by_user_id=admin from public.bookings where id=fresh), 'staff cancellation matches the audit';
  view:=public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','Customer asked','requestId',result->>'id'));
  assert view->>'released'='true' and (select count(*)=1 from payments_test.hold_release_audit where booking_id=fresh), 'retry is idempotent';
  begin
