@@ -117,3 +117,30 @@ Deno.test('the Live relay drops non-error items and passes Sentry rate limits ba
   const down = await createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn, send: () => Promise.reject(new Error('down')) })(post(envelope([eventItem()])));
   assert(down.status === 502, 'Sentry down answers 502');
 });
+
+Deno.test('the Live relay preflight allows the apikey header and exposes rate limits; off or misconfigured answers 404', async () => {
+  const preflight = (handler: (request: Request) => Promise<Response>) => handler(new Request('https://api.example.com/functions/v1/browser-error-report', {
+    method: 'OPTIONS', headers: { origin: appUrl, 'access-control-request-method': 'POST', 'access-control-request-headers': 'apikey' },
+  }));
+  const on = await preflight(createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn }));
+  assert(on.status === 204, `preflight ${on.status}`);
+  assert((on.headers.get('access-control-allow-headers') || '').includes('apikey'), 'apikey allowed');
+  assert((on.headers.get('access-control-expose-headers') || '').includes('x-sentry-rate-limits'), 'rate limits exposed');
+  const off = await preflight(createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn: '' }));
+  assert(off.status === 404, 'switched off answers 404');
+  for (const badUrl of ['', 'not a url', 'https://app.example.com/path']) {
+    const rec = recorder();
+    const response = await createBrowserErrorReportHandler({ environment: 'production', appUrl: badUrl, dsn, send: rec.send })(post(envelope([eventItem()])));
+    assert(response.status === 404 && Number(rec.sent.length) === 0, `APP_URL ${JSON.stringify(badUrl)} must leave the relay off`);
+  }
+});
+
+Deno.test('a request without an Origin header still needs the right project', async () => {
+  const rec = recorder();
+  const handler = createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn, send: rec.send });
+  const bare = (body: string) => new Request('https://api.example.com/functions/v1/browser-error-report', { method: 'POST', body });
+  const wrong = await handler(bare(envelope([eventItem()], { dsn: 'https://ffffffffffffffffffffffffffffffff@o9.ingest.sentry.io/9' })));
+  assert(wrong.status === 403 && Number(rec.sent.length) === 0, 'other project refused');
+  const right = await handler(bare(envelope([eventItem()])));
+  assert(right.status === 200 && Number(rec.sent.length) === 1, 'own project accepted');
+});

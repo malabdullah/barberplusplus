@@ -66,9 +66,9 @@ const RELAY_TEXT_RULES: [RegExp, any][] = [
 const scrubRelayText = (value: any, max: number) => {
   let text = limitText(value, 4000);
   const dates: string[] = [];
-  text = text.replace(/\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g, (date: string) => { dates.push(date); return `${dates.length - 1}`; });
+  text = text.replace(/\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g, (date: string) => { dates.push(date); return `\uE000${dates.length - 1}\uE000`; });
   for (const [pattern, replacement] of RELAY_TEXT_RULES) text = text.replace(pattern, replacement);
-  return text.replace(/(\d+)/g, (_: string, index: string) => dates[Number(index)]).slice(0, max);
+  return text.replace(/\uE000(\d+)\uE000/g, (_: string, index: string) => dates[Number(index)]).slice(0, max);
 };
 // Page and script addresses keep only their path: no origin, query or fragment.
 // Only web addresses and plain paths are accepted; data:, blob: and other
@@ -167,7 +167,9 @@ function parseEnvelope(body: Uint8Array) {
 
 export function createBrowserErrorReportHandler(deps: Dependencies) {
   const dsn = deps.dsn.trim();
-  const target = deps.environment === 'production' ? SENTRY_DSN.exec(dsn) : null;
+  let appOrigin = '';
+  try { appOrigin = new URL(deps.appUrl).origin; } catch { /* Missing APP_URL leaves the relay off. */ }
+  const target = deps.environment === 'production' && appOrigin !== '' && appOrigin === deps.appUrl ? SENTRY_DSN.exec(dsn) : null;
   const send = deps.send ?? fetch;
   const cors = {
     'Access-Control-Allow-Origin': deps.appUrl,

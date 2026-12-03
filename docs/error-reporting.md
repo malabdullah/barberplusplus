@@ -78,23 +78,28 @@ data retention.
 | Test Worker secret | `SENTRY_DSN_WEB` | The same DSN; without it `/test-monitoring` answers 404 and reports are dropped |
 | Test Supabase Function secret | `SENTRY_DSN_FUNCTIONS` | Functions project DSN |
 | Test Supabase Function secret (optional) | `SENTRY_RELEASE` | The deployed commit, to group Function errors by release |
-| Live frontend container (Dokploy) | `SENTRY_DSN_WEB` | Website project DSN; `docker/20-configure-runtime.sh` refuses anything else and writes it into Live `runtime-config.js` |
+| Live frontend container (Dokploy) | `SENTRY_DSN_WEB` | Website project DSN, written into Live `runtime-config.js` by `docker/20-configure-runtime.sh`. Spaces and line breaks are removed; any other value is ignored with a warning and reporting stays off (the site still starts). Remove it and restart the container to turn reporting off |
 | Live Functions container | `SENTRY_DSN_WEB` | The same DSN, for the `browser-error-report` relay; without it the relay answers 404 |
 | Live Functions container | `SENTRY_DSN_FUNCTIONS` | Functions project DSN |
-| Live Functions container (optional) | `SENTRY_RELEASE` | The released commit |
+| Live Functions container (optional) | `SENTRY_RELEASE` | Set by hand; automatic releases do not update it, so leave it unset unless it is kept current |
 
 ## Live relay
 
 Live browsers never send to Sentry directly. They post to the
 `browser-error-report` Edge Function (`supabase/functions/browser-error-report/`)
-on the Live Supabase address, which the site CSP already allows, with only the
-public `apikey` header. The Function runs only when `APP_ENV` is `production`
-and `SENTRY_DSN_WEB` is valid, accepts only the app's own origin and envelopes
+on the Live Supabase address, which the site CSP already allows, with the
+public `apikey` header (the same cross-origin, preflighted call shared booking
+links already make on Live). The Function runs only when `APP_ENV` is `production`
+and `SENTRY_DSN_WEB` and `APP_URL` are valid (otherwise it answers 404),
+refuses browser requests from any other origin, accepts and envelopes
 for that project (256 KB at most), rebuilds one error event from the same
 permitted fields as the Test relay with environment `production`, and forwards
 it with no client headers, so Sentry never receives a visitor's IP address or
-cookies. It must be reachable without a user sign-in (`verify_jwt = false`, as
-for guest booking). It is public by design; Sentry's spike protection and
+cookies. It must be reachable without a user sign-in: `verify_jwt = false` in
+`supabase/config.toml` covers hosted Supabase only; on self-hosted Live the
+separately managed `main` Function and the gateway decide, as they already do for
+shared booking link views. On hosted Test it is deployed but always answers
+404 (Test uses the Worker relay), so its first full check happens on Live. It is public by design; Sentry's spike protection and
 quota limit abuse. It is not wrapped in Function error reporting, so it cannot
 report itself in a loop.
 
@@ -116,6 +121,8 @@ reporting on for hosted Test, and never appears as a Sentry environment.
 
 On Live, after the secrets are set and the release is verified, a harmless check
 in the browser console on the Live site
-(`setTimeout(() => { throw new Error('Sentry Live check') })`) must appear in
-`barber-web` under environment `production` with no user, no IP address and no
-query string. No customer data or production mutation is involved.
+(`setTimeout(() => { throw new Error('Sentry Live check') })`), in Safari (iPhone)
+and Chrome, must appear in `barber-web` under environment `production` with no
+user, no IP address and no query string. Before the secrets are set, a POST to
+the relay from the app origin answers 404 with `Cache-Control: no-store`; after,
+a junk body answers 400 or 403 (401 means the gateway is blocking it). No customer data or production mutation is involved.

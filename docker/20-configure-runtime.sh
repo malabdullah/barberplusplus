@@ -84,15 +84,16 @@ esac
 case "$APP_RELEASE" in
   *[!A-Za-z0-9._-]*) echo "APP_RELEASE contains unsupported characters." >&2; exit 1 ;;
 esac
-# Optional Live error reporting. Empty turns it off. Anything that is not a
-# Sentry address is refused, so it can never inject into runtime-config.js.
-SENTRY_DSN_WEB="${SENTRY_DSN_WEB:-}"
+# Optional Live error reporting. Empty turns it off. A value that is not a
+# Sentry address is ignored with a warning (the site still starts, reporting
+# stays off), so it can never stop the site or inject into runtime-config.js.
+SENTRY_DSN_WEB=$(printf '%s' "${SENTRY_DSN_WEB:-}" | tr -d ' \t\r\n')
 case "$SENTRY_DSN_WEB" in
-  *[!A-Za-z0-9:/@._-]*) echo "SENTRY_DSN_WEB must be empty or a Sentry DSN." >&2; exit 1 ;;
+  *[!A-Za-z0-9:/@._-]*) SENTRY_DSN_WEB='invalid' ;;
 esac
 if [ -n "$SENTRY_DSN_WEB" ] && ! printf '%s' "$SENTRY_DSN_WEB" | grep -Eqx 'https://[0-9a-f]{32}@o[0-9]+\.ingest(\.[a-z]{2})?\.sentry\.io/[0-9]+'; then
-  echo "SENTRY_DSN_WEB must be empty or a Sentry DSN." >&2
-  exit 1
+  echo "Warning: SENTRY_DSN_WEB is not a Sentry DSN; error reporting stays off." >&2
+  SENTRY_DSN_WEB=''
 fi
 ROBOTS_HEADER='index, follow'
 export SUPABASE_REALTIME_URL APP_RELEASE ROBOTS_HEADER SENTRY_DSN_WEB
