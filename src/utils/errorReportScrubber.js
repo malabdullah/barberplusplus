@@ -20,7 +20,9 @@ const NOT_DIGIT_AFTER = '(?![0-9٠-٩۰-۹])';
 const MAX_INPUT = 4000;
 
 // Keeps ISO dates readable: they look like digit runs but are not personal.
-const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+// Only real calendar dates (19xx/20xx, valid month and day), so a phone number
+// written like 6555-12-34 is still removed.
+const ISO_DATE = /\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g;
 
 // Order matters: tokens, emails, IDs and IP addresses before the digit rules.
 // Every repeat is bounded so long input cannot make scrubbing slow.

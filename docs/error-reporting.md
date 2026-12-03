@@ -10,8 +10,8 @@ add any: enabling it on Live needs a separate owner decision and a privacy revie
 
 | Part | What reaches Sentry | Switch |
 |---|---|---|
-| Website (`src/lib/errorReporting.js`) | Uncaught errors and unhandled promise failures, with stack, browser/OS facts, release, and scrubbed page and network breadcrumbs | `runtime-config.js` `sentryDsn`, accepted only when `environment` is `cloud-test` (`src/lib/runtimeConfigValidation.js`) |
-| Edge Functions (`supabase/functions/_shared/error-reporting.ts`) | Errors any Function throws, and 5xx answers except the deliberate 503 "turned off here" answer: function name, method, URL path, error type, scrubbed message, stack locations | Function secret `SENTRY_DSN_FUNCTIONS`, used only when `APP_ENV` is `cloud-test` |
+| Website (`src/lib/errorReporting.js`) | Uncaught errors and unhandled promise failures: error type, scrubbed message, stack locations (file path, function, line, column), page path, release (a commit hash) and Sentry SDK name/version. The Test relay drops everything else, including breadcrumbs and browser facts | `runtime-config.js` `sentryDsn`, accepted only when `environment` is `cloud-test` (`src/lib/runtimeConfigValidation.js`) |
+| Edge Functions (`supabase/functions/_shared/error-reporting.ts`) | Errors any Function throws, and every 5xx answer except a 503 carrying the `x-barber-switched-off` marker, which only the "feature deliberately switched off here" paths set (`supabase/functions/_shared/switched-off.ts`; for example account deletion, booking email or push turned off in this environment). A real outage such as `WALLET_PROVIDER_UNAVAILABLE`, and a broken configuration or failed configuration lookup (same error code, no marker), is reported. Contents: function name, method, URL path, status and error code, error type, scrubbed message, stack locations | Function secret `SENTRY_DSN_FUNCTIONS`, used only when `APP_ENV` is `cloud-test` |
 | iOS and Android | See each native repository's crash-reporting document | Test builds only, managed through Apps Manager |
 
 Errors only: no performance tracing, Session Replay, user feedback, session
@@ -30,9 +30,21 @@ that slip through. All reports use the Sentry environment `test`.
 - `sendDefaultPii` is off; the user, request headers, cookies, body and server
   name are removed from every event.
 - Website reports go through the Test Worker at `/test-monitoring`, behind the
-  Test access gate. The Worker forwards only envelopes for the configured
-  project, at most 256 KB, with no client headers, so Sentry never sees a
-  visitor's IP address or cookies. The site CSP is unchanged.
+  Test access gate. The Worker accepts envelopes for the configured project only,
+  at most 256 KB. It never forwards what the browser sent: it reads exactly one
+  error event (level error or fatal, or no level, with an exception) and builds a fresh
+  envelope from the permitted fields listed in the table above, with the
+  environment set to `test`. Text is scrubbed again by a compact second pass
+  (tokens, keys, `key=value` secrets, query strings, emails, IDs, long hex/base64,
+  IP addresses, and any run of 7+ digits as `[number]`) and cut to fixed lengths.
+  File names are kept only for web addresses and plain paths, as a path; `data:`,
+  `blob:` and other schemes become `<unknown>`. Release and SDK labels are kept
+  only in the exact forms our build and the Sentry SDK produce.
+  Attachments, sessions, transactions, client reports, user, tags, extra,
+  contexts, breadcrumbs, request headers, cookies and data, stack-frame
+  variables and source lines, and the browser's envelope metadata are dropped.
+  Anything else is answered 202 and not sent. No client headers are forwarded,
+  so Sentry never sees a visitor's IP address or cookies. The site CSP is unchanged.
 - Query strings and fragments are stripped from every URL (payment returns,
   sign-in callbacks and shared booking links keep their secrets there).
 - Text is cut to 4,000 characters before scrubbing, so long input cannot slow it
@@ -44,8 +56,9 @@ that slip through. All reports use the Sentry environment `test`.
   fragments are removed from full and relative addresses. Field names are
   compared without case or separators, so `customer_phone`, `customerPhone`,
   `fullName` and any name ending in "name" become `[redacted]`.
-- ISO dates, times, versions and short numbers (HTTP status, error codes, line
-  numbers) stay readable.
+- Real calendar dates (19xx/20xx, valid month and day), times, versions and short
+  numbers (HTTP status, error codes, line numbers) stay readable. A phone number
+  written like a date, such as 6555-12-34, is still removed.
 - Errors thrown before the on-demand SDK has loaded (the first moments of a page
   load) are not reported.
 
@@ -72,6 +85,9 @@ Function. Removing the secrets (and rebuilding the website without
 After deploying with the secrets set, trigger a harmless error on hosted Test
 (for example, run `setTimeout(() => { throw new Error('Sentry Test check 2026-12-03') })`
 in the browser console on the Test site) and confirm the event appears in the
-Sentry website project with `environment: cloud-test`, no user, and no query
-strings. For Functions, confirm a deliberately failing synthetic request appears
-in the Functions project.
+Sentry website project (`barber-web`) under environment `test`, with no user,
+no breadcrumbs and no query strings. For Functions, confirm a deliberately
+failing synthetic request appears in the Functions project (`barber-functions`),
+also under environment `test`. Every report from both projects uses the Sentry
+environment `test`; `cloud-test` is only the runtime setting that turns
+reporting on for hosted Test, and never appears as a Sentry environment.

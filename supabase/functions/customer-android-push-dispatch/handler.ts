@@ -1,5 +1,6 @@
 import { androidRuntime } from '../customer-auth/android-runtime.ts';
 import { validCredential, type AndroidJob, type Credential, type FCMTarget, type Outcome } from './fcm.ts';
+import { switchedOff } from '../_shared/switched-off.ts';
 type Configuration = { apiUrl: string; projectId: string; packageName: string; mode: string; credential: Credential | null; enabled?: boolean; senderEmail?: string };
 type Dependencies = { environment: string; appUrl: string; publicUrl: string; androidEnabled?: boolean; androidPushEnabled?: boolean;
   authorizeService: (token: string) => Promise<boolean>; authorizeDispatch?: (secret: string) => Promise<boolean>; configuration: () => Promise<Configuration>; claim: () => Promise<AndroidJob[]>;
@@ -9,7 +10,7 @@ export function createAndroidPushDispatcher(deps: Dependencies) {
   const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
   return async (request: Request) => {
     const runtime = androidRuntime(deps);
-    if (!runtime || (runtime.environment === 'production' && deps.androidPushEnabled !== true)) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
+    if (!runtime || (runtime.environment === 'production' && deps.androidPushEnabled !== true)) return switchedOff('PUSH_NOT_CONFIGURED');
     const bearer = request.headers.get('authorization')?.replace(/^Bearer /i, '') || '';
     const dispatchSecret = request.headers.get('x-android-push-secret') || '';
     if (request.method !== 'POST') return reply(403, { error: 'FORBIDDEN' });
@@ -24,8 +25,9 @@ export function createAndroidPushDispatcher(deps: Dependencies) {
       const config = await deps.configuration();
       const target: FCMTarget = { environment: runtime.environment, projectId: runtime.projectId, packageName: runtime.packageName,
         senderEmail: runtime.environment === 'cloud-test' ? 'barber-android-test-sender@barber-plus-plus-phone-test.iam.gserviceaccount.com' : config.senderEmail };
+      if (runtime.environment === 'production' && config.enabled !== true) return switchedOff('PUSH_NOT_CONFIGURED');
       if (config.apiUrl !== runtime.apiUrl || config.projectId !== target.projectId || config.packageName !== target.packageName
-        || (runtime.environment === 'production' && config.enabled !== true) || !['capture', 'send'].includes(config.mode)
+        || !['capture', 'send'].includes(config.mode)
         || (config.mode === 'send' && !validCredential(config.credential, target))) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
       stage = 'claim'; const jobs = await deps.claim();
       if (!Array.isArray(jobs) || jobs.length > (runtime.environment === 'production' ? 20 : 3)) throw Error('INVALID_BATCH');

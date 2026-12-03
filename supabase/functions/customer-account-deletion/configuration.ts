@@ -1,3 +1,4 @@
+import { switchedOff } from '../_shared/switched-off.ts';
 export const TEST_APP = 'https://barber-test.alabdullah-cs.workers.dev';
 export const TEST_API = 'https://qvkucvcjmojjbphlzlks.supabase.co';
 export const PRODUCTION_APP = 'https://www.barberplusplus.com';
@@ -32,7 +33,7 @@ export function deletionRuntimeMatches(config: DeletionConfiguration, runtime: R
 export function withDeletionActivation(config: DeletionConfiguration, runtime: () => Promise<RuntimeConfiguration | null>, handler: (req: Request) => Promise<Response>) {
   return async (req: Request) => {
     const unavailable = () => Response.json({ error: 'NOT_ENABLED' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
-    if (!config.enabled) return unavailable();
+    if (!config.enabled) return switchedOff('NOT_ENABLED');
     try { if (!deletionRuntimeMatches(config, await runtime())) return unavailable(); }
     catch { return unavailable(); }
     return handler(req);

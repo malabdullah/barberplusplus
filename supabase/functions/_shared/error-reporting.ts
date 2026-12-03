@@ -6,6 +6,8 @@
 // the error type, a scrubbed message and stack locations. It never holds
 // request bodies, headers, query strings, users or IP addresses.
 
+import { SWITCHED_OFF_HEADER } from './switched-off.ts';
+
 declare const EdgeRuntime: { waitUntil: (work: Promise<unknown>) => void } | undefined;
 
 type Handler = (req: Request) => Response | Promise<Response>;
@@ -15,6 +17,10 @@ type Options = {
   send?: Send;
   background?: (work: Promise<unknown>) => void;
 };
+
+// Error codes are fixed upper-case constants such as WALLET_PROVIDER_UNAVAILABLE.
+// Anything else in a response body is ignored, never reported.
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 const DSN = /^https:\/\/([0-9a-f]{32})@(o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io)\/(\d+)$/;
 
@@ -26,7 +32,9 @@ const NOT_DIGIT_AFTER = '(?![0-9٠-٩۰-۹])';
 const MAX_INPUT = 4000;
 
 // Keeps ISO dates readable: they look like digit runs but are not personal.
-const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+// Only real calendar dates (19xx/20xx, valid month and day), so a phone number
+// written like 6555-12-34 is still removed.
+const ISO_DATE = /\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g;
 
 // Order matters: tokens, emails, IDs and IP addresses before the digit rules.
 // Every repeat is bounded so long input cannot make scrubbing slow.
@@ -76,9 +84,10 @@ function frames(stack: string | undefined) {
   }).reverse();
 }
 
-export function buildEvent(name: string, req: Request, error: unknown, config: { environment: string; release: string }, status?: number) {
+export function buildEvent(name: string, req: Request, error: unknown, config: { environment: string; release: string }, status?: number, code?: string) {
   const failure = error instanceof Error ? error : null;
   const path = (() => { try { return new URL(req.url).pathname; } catch { return ''; } })();
+  const safeCode = code && ERROR_CODE.test(code) ? code : '';
   return {
     event_id: crypto.randomUUID().replaceAll('-', ''),
     timestamp: Date.now() / 1000,
@@ -88,9 +97,9 @@ export function buildEvent(name: string, req: Request, error: unknown, config: {
     environment: config.environment,
     release: config.release,
     transaction: name,
-    tags: { function: name, method: req.method, ...(status ? { status: String(status) } : {}) },
+    tags: { function: name, method: req.method, ...(status ? { status: String(status) } : {}), ...(safeCode ? { code: safeCode } : {}) },
     request: { method: req.method, url: scrubText(path) },
-    ...(status ? { message: { formatted: `${name} answered ${status}` } } : {}),
+    ...(status ? { message: { formatted: `${name} answered ${status}${safeCode ? ` ${safeCode}` : ''}` } } : {}),
     ...(failure || !status ? {
       exception: { values: [{
         type: failure ? scrubText(failure.name || 'Error') : 'NonError',
@@ -101,7 +110,47 @@ export function buildEvent(name: string, req: Request, error: unknown, config: {
   };
 }
 
-export function errorReporter(name: string, options: Options = {}) {
+const MAX_CODE_BYTES = 4096;
+
+// Reads the `error` code of a JSON error answer. Pass a copy (response.clone()),
+// so the caller keeps the original untouched. At most 4 KB is read, for at most
+// 2 seconds; anything else gives an empty code.
+export async function responseErrorCode(response: Response): Promise<string> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (!response.body || response.bodyUsed) return '';
+    reader = response.body.getReader();
+    const read = async () => {
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      while (size <= MAX_CODE_BYTES) {
+        const { done, value } = await reader!.read();
+        if (done) break;
+        chunks.push(value);
+        size += value.length;
+      }
+      if (size > MAX_CODE_BYTES) return '';
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+      const body = JSON.parse(new TextDecoder().decode(bytes));
+      const code = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+      return typeof code === 'string' && ERROR_CODE.test(code) ? code : '';
+    };
+    const timeout = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(''), 2000); });
+    return await Promise.race([read(), timeout]);
+  } catch {
+    return '';
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    reader?.cancel().catch(() => undefined);
+  }
+}
+
+type Deliver = (req: Request, error: unknown, status?: number, code?: string) => Promise<unknown>;
+
+export function errorReporter(name: string, options: Options = {}): { deliver: Deliver; background: (work: Promise<unknown>) => void } | null {
   const env = options.env ?? Deno.env;
   const dsn = env.get('SENTRY_DSN_FUNCTIONS')?.trim() || '';
   const target = env.get('APP_ENV') === 'cloud-test' ? DSN.exec(dsn) : null;
@@ -111,16 +160,16 @@ export function errorReporter(name: string, options: Options = {}) {
   const send = options.send ?? fetch;
   const background = options.background
     ?? (typeof EdgeRuntime !== 'undefined' ? (work: Promise<unknown>) => EdgeRuntime!.waitUntil(work) : (work: Promise<unknown>) => void work);
-  return (req: Request, error: unknown, status?: number) => {
+  // Never rejects: a failed report is dropped and must never change the response.
+  const deliver: Deliver = async (req, error, status, code) => {
     try {
-      const event = buildEvent(name, req, error, config, status);
+      const event = buildEvent(name, req, error, config, status, code);
       const body = [
         JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString(), dsn }),
         JSON.stringify({ type: 'event' }),
         JSON.stringify(event),
       ].join('\n');
-      // A failed report is dropped: it must never change the response.
-      background(send(`https://${host}/api/${project}/envelope/`, {
+      await send(`https://${host}/api/${project}/envelope/`, {
         method: 'POST',
         body,
         headers: {
@@ -128,26 +177,42 @@ export function errorReporter(name: string, options: Options = {}) {
           'X-Sentry-Auth': `Sentry sentry_version=7, sentry_key=${key}, sentry_client=barber-functions/1.0`,
         },
         signal: AbortSignal.timeout(5000),
-      }).catch(() => undefined));
+      });
     } catch { /* Reporting never affects the request. */ }
   };
+  return { deliver, background };
 }
 
 // Reports thrown errors (then rethrows them, so behaviour is unchanged) and
-// server-error answers (5xx except the deliberate 503). Client errors (4xx)
-// are normal and not reported.
+// server-error answers (5xx), except a 503 marked as a feature deliberately
+// switched off here (switched-off.ts). A 503 for a real outage, such as
+// WALLET_PROVIDER_UNAVAILABLE, or for a broken configuration is reported. The
+// error code is read from a copy in the background, so callers always get the
+// original response. Client errors (4xx) are normal and not reported.
 export function withErrorReporting(name: string, handler: Handler, options: Options = {}): Handler {
-  const report = errorReporter(name, options);
-  if (!report) return handler;
+  const reporter = errorReporter(name, options);
+  if (!reporter) return handler;
+  const { deliver, background } = reporter;
+  const run = (work: () => Promise<unknown>) => {
+    try { background(work().catch(() => undefined)); } catch { /* never affects the request */ }
+  };
   return async (req: Request) => {
+    let response: Response;
     try {
-      const response = await handler(req);
-      // 503 is the deliberate "turned off here" answer, not a fault.
-      if (response.status >= 500 && response.status !== 503) report(req, null, response.status);
-      return response;
+      response = await handler(req);
     } catch (error) {
-      report(req, error);
+      run(() => deliver(req, error));
       throw error;
     }
+    try {
+      if (response.status === 503 && response.headers.get(SWITCHED_OFF_HEADER) === '1') return response;
+      if (response.status >= 500) {
+        let copy: Response | null = null;
+        try { copy = response.body && !response.bodyUsed ? response.clone() : null; } catch { copy = null; }
+        const status = response.status;
+        run(async () => deliver(req, null, status, copy ? await responseErrorCode(copy) : ''));
+      }
+    } catch { /* Reporting never affects the request. */ }
+    return response;
   };
 }

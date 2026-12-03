@@ -1,3 +1,4 @@
+import { switchedOff } from '../_shared/switched-off.ts';
 type Identity = { user_id: string; session_id: string };
 type Data = Record<string, unknown>;
 type Dependencies = {
@@ -57,7 +58,7 @@ export function createDeletionHandler(deps: Dependencies) {
     const origin = req.headers.get('origin');
     const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json', ...(origin === deps.appUrl ? { 'Access-Control-Allow-Origin': deps.appUrl, 'Vary': 'Origin' } : {}) };
     const reply = (status: number, data: Data) => Response.json(data, { status, headers });
-    if (!deps.enabled) return reply(503, { error: 'NOT_ENABLED' });
+    if (!deps.enabled) return switchedOff('NOT_ENABLED', headers);
     if (origin && origin !== deps.appUrl) return reply(403, { error: 'FORBIDDEN' });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...headers, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'authorization,apikey,content-type' } });
     if (req.method !== 'POST') return reply(405, { error: 'METHOD_NOT_ALLOWED' });
@@ -65,7 +66,7 @@ export function createDeletionHandler(deps: Dependencies) {
       const value = await body(req); const action = String(value.action || '');
       const allowed: Record<string, string[]> = { 'apple-status': ['platform'], 'apple-register': ['platform','identityToken','rawNonce','authorizationCode','providerRefreshToken'], preview: [], start: ['id','language'], resend: ['id','receipt','language'], verify: ['id','receipt','code'], password: ['id','receipt','password'], confirm: ['id','receipt','digest','confirmCancellation','walletBalanceFils'], status: ['id','receipt'], retry: ['id','receipt'] };
       if (!allowed[action] || Object.keys(value).some(key => key !== 'action' && !allowed[action].includes(key))) return reply(400, { error: 'INVALID_REQUEST' });
-      if (deps.newRequestsEnabled === false && !['status','retry'].includes(action)) return reply(503, { error: 'NOT_ENABLED' });
+      if (deps.newRequestsEnabled === false && !['status','retry'].includes(action)) return switchedOff('NOT_ENABLED', headers);
       const authenticated = !['status','retry'].includes(action);
       const identity = authenticated ? await deps.identity((req.headers.get('authorization') || '').replace(/^Bearer /i, '')) : null;
       if (authenticated && !identity) return reply(401, { error: 'AUTH_REQUIRED' });

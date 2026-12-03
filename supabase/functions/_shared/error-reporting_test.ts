@@ -1,4 +1,5 @@
 import { scrubText, withErrorReporting } from './error-reporting.ts';
+import { switchedOff } from './switched-off.ts';
 
 const dsn = 'https://0123456789abcdef0123456789abcdef@o123.ingest.de.sentry.io/456';
 const env = (values: Record<string, string | undefined>) => ({ get: (name: string) => values[name] });
@@ -99,10 +100,93 @@ Deno.test('server scrubbing matches the website rules for Arabic digits, tokens,
   assert(performance.now() - started < 200 && text.length < 4100, 'long text must be fast and bounded');
 });
 
-Deno.test('a deliberate 503 is not reported', async () => {
+const options = (rec: ReturnType<typeof recorder>) => ({ env: env({ APP_ENV: 'cloud-test', SENTRY_DSN_FUNCTIONS: dsn }), send: rec.send, background: rec.background });
+const json503 = (error: string) => () => Response.json({ error }, { status: 503 });
+
+Deno.test('a 503 marked as switched off is not reported and the caller gets it unchanged', async () => {
+  for (const code of ['NOT_CONFIGURED', 'NOT_ENABLED', 'PUSH_NOT_CONFIGURED', 'DELIVERY_DISABLED']) {
+    const rec = recorder();
+    const response = await withErrorReporting('f', () => switchedOff(code, { 'Vary': 'Origin' }), options(rec))(new Request('https://x.test/'));
+    assert(response.status === 503 && response.headers.get('vary') === 'Origin' && (await response.json()).error === code, `${code} response must be unchanged`);
+    await rec.flush();
+    assert(Number(rec.sent.length) === 0, `${code} must not report`);
+  }
+});
+
+Deno.test('the same codes without the switched-off marker (failure paths) are reported', async () => {
+  for (const code of ['NOT_ENABLED', 'PUSH_NOT_CONFIGURED', 'NOT_CONFIGURED', 'DELIVERY_DISABLED']) {
+    const rec = recorder();
+    await withErrorReporting('f', json503(code), options(rec))(new Request('https://x.test/'));
+    await rec.flush();
+    assert(Number(rec.sent.length) === 1, `${code} without the marker must report`);
+    assert(JSON.parse(String(rec.sent[0].init.body).split('\n')[2]).tags.code === code, 'code tag');
+  }
   const rec = recorder();
-  await withErrorReporting('f', () => new Response(null, { status: 503 }), {
-    env: env({ APP_ENV: 'cloud-test', SENTRY_DSN_FUNCTIONS: dsn }), send: rec.send, background: rec.background,
-  })(new Request('https://x.test/'));
-  assert(Number(rec.sent.length) === 0, '503 must not report');
+  const marked500 = () => { const r = switchedOff('NOT_ENABLED'); return new Response(r.body, { status: 500, headers: r.headers }); };
+  await withErrorReporting('f', marked500, options(rec))(new Request('https://x.test/'));
+  await rec.flush();
+  assert(Number(rec.sent.length) === 1, 'the marker only applies to 503');
+});
+
+Deno.test('a locked or never-ending 5xx body still returns the original response', async () => {
+  const rec = recorder();
+  const locked = new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('x')); c.close(); } }), { status: 500 });
+  locked.body!.getReader();
+  const got = await withErrorReporting('f', () => locked, options(rec))(new Request('https://x.test/'));
+  assert(got === locked, 'locked body: same response');
+  await rec.flush();
+  assert(Number(rec.sent.length) === 1, 'locked body still reports');
+  const rec2 = recorder();
+  let controller: ReadableStreamDefaultController<Uint8Array>;
+  const endless = new Response(new ReadableStream<Uint8Array>({ start(c) { controller = c; c.enqueue(new TextEncoder().encode('{"error":')); } }), { status: 503 });
+  const started = performance.now();
+  const response = await withErrorReporting('f', () => endless, options(rec2))(new Request('https://x.test/'));
+  assert(response === endless && performance.now() - started < 100, 'response returned at once');
+  await rec2.flush();
+  assert(Number(rec2.sent.length) === 1, 'stalled body reports without a code');
+  controller!.enqueue(new TextEncoder().encode('"X"}'));
+  controller!.close();
+  assert(await response.text() === '{"error":"X"}', 'original body still complete');
+});
+
+Deno.test('a real provider outage (503) produces one sanitized report and the original response', async () => {
+  const rec = recorder();
+  const wrapped = withErrorReporting('b-wallet', () => Response.json(
+    { error: 'WALLET_PROVIDER_UNAVAILABLE', detail: 'customer ali@example.com 99887766' }, { status: 503 },
+  ), options(rec));
+  const response = await wrapped(new Request('https://x.test/functions/v1/b-wallet?token=abc', { method: 'POST', body: '{"phone":"99887766"}' }));
+  // The caller reads the body before the report finishes: both must work.
+  const body = await response.json();
+  assert(response.status === 503 && body.error === 'WALLET_PROVIDER_UNAVAILABLE' && body.detail.includes('ali@example.com'), 'response must be unchanged');
+  await rec.flush();
+  assert(Number(rec.sent.length) === 1, 'outage must report once');
+  const raw = String(rec.sent[0].init.body);
+  const event = JSON.parse(raw.split('\n')[2]);
+  assert(event.message.formatted === 'b-wallet answered 503 WALLET_PROVIDER_UNAVAILABLE', event.message.formatted);
+  assert(event.tags.code === 'WALLET_PROVIDER_UNAVAILABLE' && event.tags.status === '503', 'code and status tags');
+  assert(event.request.url === '/functions/v1/b-wallet', 'path only');
+  for (const leak of ['ali@example.com', '99887766', 'token', 'detail', 'phone']) assert(!raw.includes(leak), `report must not contain ${leak}`);
+});
+
+Deno.test('other 503 answers are reported; unusual bodies give no code', async () => {
+  for (const make of [
+    json503('UNAVAILABLE'),
+    () => new Response('Inbox unavailable', { status: 503 }),
+    () => new Response(null, { status: 503 }),
+    () => Response.json({ error: 'not_enabled lower-case is not a code' }, { status: 503 }),
+    () => Response.json({ error: 'NOT_ENABLED', pad: 'x'.repeat(5000) }, { status: 503 }),
+  ]) {
+    const rec = recorder();
+    const response = await withErrorReporting('f', make, options(rec))(new Request('https://x.test/'));
+    assert(response.status === 503, 'status unchanged');
+    await rec.flush();
+    assert(Number(rec.sent.length) === 1, 'must report');
+    const event = JSON.parse(String(rec.sent[0].init.body).split('\n')[2]);
+    assert([undefined, 'UNAVAILABLE'].includes(event.tags.code), `unexpected code ${event.tags.code}`);
+  }
+});
+
+Deno.test('a phone number written like a date is still scrubbed', () => {
+  assert(scrubText('call 6555-12-34') === 'call [phone]', scrubText('call 6555-12-34'));
+  assert(scrubText('on 2026-12-03') === 'on 2026-12-03', 'real dates stay');
 });
