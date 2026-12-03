@@ -133,31 +133,31 @@ revoke all on function payments_test.pause_wait_start(timestamptz, timestamptz),
 
 create or replace function private.b_wallet_expire_approvals() returns void
 language plpgsql security definer set search_path = '' as $$
-declare appointment uuid; since timestamptz;
+declare held_id uuid; pause_since timestamptz;
 begin
-  select paused_since into since from payments_test.customer_pause where id;
-  for appointment in select b.id from public.bookings b
+  select paused_since into pause_since from payments_test.customer_pause where id;
+  for held_id in select b.id from public.bookings b
     left join payments_test.pause_resume_queue q on q.booking_id = b.id
     where b.status='pending' and b.online_payment_state='awaiting_payment'
       -- A booking still queued for restoring is held under the current pause,
       -- or else under the pause it waited through.
-      and (payments_test.awaiting_release_due(b, coalesce(since, q.since))
+      and (payments_test.awaiting_release_due(b, coalesce(pause_since, q.since))
         -- Between pauses, a queued booking whose restore keeps failing still
         -- ends at its own restored pay-by time.
-        or (since is null and q.booking_id is not null and q.resumed_at + q.remaining <= clock_timestamp()))
+        or (pause_since is null and q.booking_id is not null and q.resumed_at + q.remaining <= clock_timestamp()))
       -- Only the provider decides a possibly paid slot before the cutoff.
       and (not payments_test.payment_unresolved(b.id)
         or ((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute' <= clock_timestamp())
     order by b.online_payment_due_at for update of b skip locked limit 40
   loop
     -- Released while money may still be at MyFatoorah: list it for review.
-    if payments_test.payment_uncertain(appointment) then
+    if payments_test.payment_uncertain(held_id) then
       insert into payments_test.payment_release_review(booking_id, attempt_state)
-        select a.id, a.state from payments_test.booking_attempts a where a.id = appointment
+        select a.id, a.state from payments_test.booking_attempts a where a.id = held_id
         on conflict (booking_id) do nothing;
     end if;
-    delete from payments_test.pause_resume_queue where booking_id = appointment;
-    perform private.b_wallet_change_state(appointment,'cancelled','expired');
+    delete from payments_test.pause_resume_queue where booking_id = held_id;
+    perform private.b_wallet_change_state(held_id,'cancelled','expired');
   end loop;
 end
 $$;

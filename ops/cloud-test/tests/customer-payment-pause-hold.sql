@@ -212,7 +212,7 @@ begin
  assert due_before > clock_timestamp(), 'fresh booking restored';
  for i in 1..30 loop perform private.b_wallet_expire_approvals(); end loop;
  assert (select status='pending' from public.bookings where id=stuck), 'queued booking stays held';
- assert (select remaining between interval '7 minutes 50 seconds' and interval '8 minutes 10 seconds' from payments_test.pause_resume_queue where booking_id=stuck), 'queued with 8 minutes left';
+ assert (select q.remaining between interval '7 minutes 50 seconds' and interval '8 minutes 10 seconds' from payments_test.pause_resume_queue q where q.booking_id=stuck), 'queued with 8 minutes left';
  -- Back-to-back: pause 1 ended 16 minutes ago with the booking still queued
  -- (8 minutes left), pause 2 began a minute later and lasted 15 minutes. At
  -- pause 2's start the booking had 7 minutes left; that is what it gets.
@@ -224,7 +224,7 @@ begin
  assert (select status='pending' from public.bookings where id=stuck), 'held through the second pause';
  result:=public.payments_test_sync_customer_pause(false);
  assert result->>'failed'='1' and result->>'outstanding'='1', result::text;
- assert (select remaining between interval '6 minutes 50 seconds' and interval '7 minutes 10 seconds' from payments_test.pause_resume_queue where booking_id=stuck), 'carried over 7 minutes';
+ assert (select q.remaining between interval '6 minutes 50 seconds' and interval '7 minutes 10 seconds' from payments_test.pause_resume_queue q where q.booking_id=stuck), 'carried over 7 minutes';
  drop trigger qa_refuse on public.bookings;
  result:=public.payments_test_sync_customer_pause(false);
  assert (result->>'restored')::int>=1 and result->>'failed'='0' and result->>'outstanding'='0', result::text;
