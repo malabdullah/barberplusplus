@@ -79,6 +79,17 @@ any other site, or change those accounts. This does not permit production access
 other credentials, deployment, merging or release. Report failed, blocked and
 unrun checks as such. See `ops/cloud-test/release-check/README.md`.
 
+### Shared Claude Code Supabase permissions
+
+Owner-approved change 2026-12-03: `.claude/settings.json` pre-approves only
+read-only Supabase connector actions (docs, project/table/migration/function
+listings, advisors, issues, logs and type generation) so Claude Code sessions do
+not stall on approval prompts. SQL execution, migrations, Function deploys,
+secrets, branch and project changes stay on an explicit prompt. The connector
+reaches managed Supabase projects only; self-hosted production is not reachable
+through it, and Live access of any kind still needs the owner's direct approval.
+Keep personal overrides in the untracked `.claude/settings.local.json`.
+
 ## Native iOS compatibility scope
 
 Owner instruction updated 2026-11-02: future device compatibility checks default

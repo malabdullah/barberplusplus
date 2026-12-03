@@ -31,8 +31,9 @@ Thumbs.db
 *.swp
 *.swo
 
-# Claude Code
-.claude/
+# Claude Code (only the shared, reviewed permission file is tracked)
+.claude/*
+!.claude/settings.json
 
 # Isolated local state and private release receipts
 .local-test/
