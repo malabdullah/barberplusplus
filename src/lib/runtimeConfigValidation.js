@@ -56,6 +56,12 @@ const validatePublishableKey = (value) => {
   throw new Error('Supabase key must be an sb_publishable_ key or a legacy anon-role JWT.');
 };
 
+const pauseSetting = (payments, key) => {
+  if (payments === undefined || payments === null) return false;
+  if (typeof payments !== 'object' || Array.isArray(payments)) return true;
+  return payments[key] !== undefined && payments[key] !== false;
+};
+
 export const validateRuntimeConfig = (rawConfig) => {
   const environment = rawConfig?.environment?.trim();
   if (!ENVIRONMENTS.has(environment)) {
@@ -76,5 +82,10 @@ export const validateRuntimeConfig = (rawConfig) => {
     release: typeof rawConfig.release === 'string' && rawConfig.release.trim()
       ? rawConfig.release.trim()
       : 'local',
+    // Hosted Test pause switches. Only an explicit false (or no payments entry)
+    // runs payments; anything else that is present pauses (fails closed).
+    paymentsPaused: pauseSetting(rawConfig.payments, 'paused'),
+    customerPaymentsPaused: pauseSetting(rawConfig.payments, 'paused') || pauseSetting(rawConfig.payments, 'customerPaused'),
+    subscriptionPaymentsPaused: pauseSetting(rawConfig.payments, 'paused') || pauseSetting(rawConfig.payments, 'subscriptionsPaused'),
   });
 };

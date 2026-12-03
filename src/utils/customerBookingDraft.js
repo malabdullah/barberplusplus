@@ -3,6 +3,7 @@ export function configureBookingSession(key) { authStorageKey = key; }
 
 const KEY = 'barber-customer-booking-draft';
 const RECEIPT_KEY = 'barber-customer-booking-receipt';
+const ONLINE_RECEIPT_KEY = 'barber-customer-online-booking-receipt';
 const RETURN_KEY = 'barber-customer-booking-return';
 const LIFETIME = 60 * 60 * 1000;
 const fresh = value => value && Number.isFinite(value.savedAt) && Date.now() - value.savedAt < LIFETIME && value.savedAt <= Date.now();
@@ -16,7 +17,7 @@ function currentAccount() {
   catch { return null; }
 }
 export function bookingSessionOwner() { return currentAccount()?.id || null; }
-export function clearBookingSession() { [KEY, RECEIPT_KEY, RETURN_KEY].forEach(remove); }
+export function clearBookingSession() { [KEY, RECEIPT_KEY, ONLINE_RECEIPT_KEY, RETURN_KEY].forEach(remove); }
 
 function readFrom(kind, key, accepts) {
   try {
@@ -75,6 +76,9 @@ export function saveBookingDraft(selection) {
   write(KEY, { bookingMode, rangeStart, rangeEnd, finderStage, city, locationCities, locationGovernorateId, branchId, barberId, serviceIds, packageOfferId: typeof packageOfferId === 'string' ? packageOfferId.slice(0, 36) : '', packageOffer: packageOffer ? { id: packageOffer.id, name: packageOffer.name, nameAr: packageOffer.nameAr, serviceIds: packageOffer.serviceIds, price: packageOffer.price, regularPrice: packageOffer.regularPrice, duration: packageOffer.duration, startsOn: packageOffer.startsOn, endsOn: packageOffer.endsOn } : null, date, time, panel, step, rebooking, favourite, rebookNotice, guest: guest === true, query: typeof query === 'string' ? query.slice(0, 120) : undefined,
     details: details ? { email: String(details.email || '').slice(0, 254), name: String(details.name || '').slice(0, 120), countryCode: String(details.countryCode || '+965').slice(0, 4), phone: String(details.phone || '').slice(0, 20), notes: String(details.notes || '').slice(0, 500) } : undefined });
 }
+function validBookingReceipt(value) {
+  return value && typeof value.id === 'string' && typeof value.reference === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.date) && /^\d{2}:\d{2}$/.test(value.time) && Array.isArray(value.services) && Number.isFinite(Number(value.price)) && Number.isFinite(value.duration) ? value : null;
+}
 export function saveBookingReceipt(receipt, guestEmail = '') {
   remove(RECEIPT_KEY);
   if (!receipt) return;
@@ -88,8 +92,24 @@ export function readBookingReceipt() {
   const value = readFrom('sessionStorage', RECEIPT_KEY, item => item.owner === (account?.id || null)
     || (item.owner === null && item.claimAfterSignIn && account?.email_confirmed_at && item.guestEmail
       && account.email?.toLowerCase() === item.guestEmail));
-  return value && typeof value.id === 'string' && typeof value.reference === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.date) && /^\d{2}:\d{2}$/.test(value.time) && Array.isArray(value.services) && Number.isFinite(Number(value.price)) && Number.isFinite(value.duration) ? value : null;
+  return validBookingReceipt(value);
 }
+
+export function saveOnlineBookingReceipt(receipt) {
+  try {
+    if (receipt) window.sessionStorage.setItem(ONLINE_RECEIPT_KEY, JSON.stringify({
+      ...receipt, owner: bookingSessionOwner(), savedAt: Date.now(),
+    }));
+    else window.sessionStorage.removeItem(ONLINE_RECEIPT_KEY);
+    return true;
+  } catch { return false; }
+}
+
+export function readOnlineBookingReceipt() {
+  return validBookingReceipt(readFrom('sessionStorage', ONLINE_RECEIPT_KEY,
+    value => value.paidOnline === true && value.owner === bookingSessionOwner()));
+}
+
 export function rememberBookingReturn({ preserveDraft = false, claimGuestReceipt = false } = {}) {
   const draft = (preserveDraft ? readBookingReturnDraft() : null) || readBookingDraft();
   const value = { returnTo: '/book', draft, owner: bookingSessionOwner(), savedAt: Date.now() };

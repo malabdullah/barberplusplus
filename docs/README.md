@@ -92,6 +92,7 @@ neither a filename containing “Test” nor a preparation heading proves today'
 - [Subscription foundation release](releases/subscriptions-2026-11-19.md)
 - [Customer password security and native handoff](security/customer-password-handoff.md)
 - [Shop service packages](service-packages.md)
+- [B-Wallet and MyFatoorah Live readiness (payments off, draft)](payments-live-readiness.md)
 - [Shared booking links](shared-booking-links.md)
 - [Shared booking navigation — Test contract](shared-booking-navigation.md)
 - [Shop barber invitations (hosted Test)](shop-barber-invitations.md)

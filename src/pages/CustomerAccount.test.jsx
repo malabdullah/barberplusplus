@@ -10,6 +10,8 @@ import CustomerAccount from './CustomerAccount';
 import { customerAuthService } from '../services/customerAuth.service';
 import { customerBookingService } from '../services/customerBooking.service';
 const auth = vi.hoisted(() => ({ updateProfile: vi.fn(), logout: vi.fn(), customer: { id: 'customer', name: 'Test Customer', email: 'customer@example.test', phone: '', countryCode: '+965' } }));
+vi.mock('../lib/runtimeConfig', () => ({ walletTestEnvironment: false }));
+vi.mock('../services/bWallet.service', () => ({ walletRpc: vi.fn(), walletBooking: vi.fn() }));
 vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ loading: false, ...auth }) }));
 vi.mock('../services/customerAuth.service', () => ({ customerAuthService: { bookings: vi.fn() } }));
 vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { getCatalog: vi.fn() } }));
@@ -108,4 +110,14 @@ it('keeps the contact form and original profile when another account owns the ne
   expect(await screen.findByRole('alert')).toHaveTextContent(en.customerAuth.errors.PHONE_IN_USE);
   expect(screen.getByLabelText(en.customerAuth.phone, { exact: false })).toHaveValue('50000099');
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+});
+
+it('shows B-Wallet as coming soon, not as a link, where the wallet is off', async () => {
+  mount(); await screen.findByText(en.customerAuth.account.noAppointmentsTitle);
+  expect(screen.getByText(en.bWallet.soon)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /B-Wallet/ })).not.toBeInTheDocument();
+  cleanup(); await i18n.changeLanguage('ar'); mount();
+  await screen.findByText(ar.customerAuth.account.noAppointmentsTitle);
+  expect(screen.getByText(ar.bWallet.soon)).toBeInTheDocument();
+  expect(screen.getByText(ar.bWallet.title)).toBeInTheDocument();
 });

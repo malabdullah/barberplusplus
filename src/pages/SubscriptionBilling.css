@@ -72,6 +72,10 @@
 .manager-billing .subscription-empty { margin: 0; padding: 4px 0 16px; }
 .manager-billing-invoices { margin: 0; padding-inline-start: 20px; }
 .manager-billing-invoices li { padding-block: 5px; }
+.manager-billing-invoices-downloadable { list-style: none; padding-inline-start: 0; }
+.manager-billing-invoices-downloadable li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px;
+}
 @media (max-width: 630px) {
   .manager-billing .manager-billing-estimate { grid-template-columns: minmax(0, 1fr); }
   .manager-billing-summary-action { align-items: start; flex-direction: column; }
@@ -83,3 +87,21 @@
 .manager-billing-invoices-downloadable { list-style: none; padding-inline-start: 0; }
 .manager-billing-invoices-downloadable li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-block-end: 1px solid var(--billing-border); padding-block: 12px; }
 .manager-billing-invoices-downloadable li > span { min-width: 0; overflow-wrap: anywhere; }
+.payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm, 0.75rem);
+}
+
+.payment-receipt {
+  overflow-wrap: anywhere;
+}
+
+.payment-capacity-heading {
+  margin-block-start: 16px;
+  border-block-start: 1px solid var(--billing-border);
+  padding-block-start: 14px;
+}
+
+.payment-capacity-heading h3 { font-size: 1rem; margin: 0; }
+.payment-capacity-heading p { margin: 4px 0 12px; color: var(--billing-muted); }

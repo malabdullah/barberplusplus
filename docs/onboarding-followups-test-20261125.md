@@ -6,7 +6,9 @@
 
 # Manager onboarding follow-ups — hosted Test
 
-Scope: separate `codex/manager-onboarding-followups-test-20261125` worktree/branch, based on the current Test booking-completion source. Main and production are excluded. Existing B-Wallet, UPayments and MyFatoorah Test pilots are preserved, not promoted. (UPayments was later removed on 2 Dec 2026; MyFatoorah is the only gateway.)
+Scope: separate `codex/manager-onboarding-followups-test-20261125` worktree/branch, based on the current Test booking-completion source. Main and production are excluded. Existing B-Wallet, UPayments and MyFatoorah Test pilots are preserved, not promoted.
+
+> **Later note, 3 December 2026.** On 2 December the owner retired UPayments; MyFatoorah is now the only payment gateway and sandbox payments run on hosted Test only. The UPayments pilot named above was removed from hosted Test. The scope line is kept as written on 25 November for historical context. Current status is in the [PRD](../PRD.md).
 
 ## Changes
 - Setup Team offers Invite barber, Managed barber and I also work as a barber.
