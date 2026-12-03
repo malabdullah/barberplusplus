@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { walletAmountFils, walletRpc } from '../../services/bWallet.service';
 import { reportMoney } from '../../utils/reportFormatting';
+import AdminHeldBookings from './AdminHeldBookings';
 import '../Wallet.css';
 
 export default function AdminWallet() {
@@ -106,5 +107,6 @@ export default function AdminWallet() {
         </form>}
       </section>
     </>}
+    <AdminHeldBookings />
   </main>;
 }

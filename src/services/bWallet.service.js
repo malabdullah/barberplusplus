@@ -40,3 +40,11 @@ export async function walletBooking(action, id, data = {}) {
   if (error) throw new Error(error.message.match(/^(?:WALLET|BOOKING)_[A-Z_]+$/)?.[0] || 'WALLET_UNAVAILABLE');
   return value;
 }
+
+// Admin and Super Admin: approved bookings waiting for payment, and freeing a
+// slot early (refused while a payment may still be coming through).
+export async function adminHolds(action, data = {}) {
+  const { data: value, error } = await supabase.rpc('payments_test_admin_holds', { p_action: action, p_data: data });
+  if (error) throw new Error(error.message.match(/^WALLET_[A-Z_]+$/)?.[0] || 'WALLET_UNAVAILABLE');
+  return value;
+}

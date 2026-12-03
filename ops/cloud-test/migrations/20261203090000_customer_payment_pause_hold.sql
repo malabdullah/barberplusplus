@@ -89,7 +89,13 @@ returns boolean language sql stable set search_path = '' as $$
   select exists(select 1 from payments_test.booking_attempts a where a.id = p_booking and (
     a.state in ('finalizing','pending')
     or (a.state = 'creating' and a.hold_until > clock_timestamp())
-    or (a.state = 'expired' and a.session_id is not null)))
+    or (a.state = 'expired' and a.session_id is not null)
+    -- The invoice request was sent but its answer never recorded: the invoice
+    -- may exist at MyFatoorah. Treated as possibly paid for two hours.
+    or (a.state in ('creating','expired') and a.session_id is null
+      and a.hold_until > clock_timestamp() - interval '2 hours'
+      and exists(select 1 from myfatoorah_test.booking_invoices i
+        where i.attempt_id = a.id and i.create_claimed and i.invoice_id is null))))
 $$;
 
 -- Uncertain and still within the window in which the booking sweep is
@@ -281,6 +287,99 @@ begin
   if changed = definition then raise exception 'booking view not found'; end if;
   execute changed;
 end $$;
+
+-- Admin and Super Admin can free an approved booking's slot early (owner,
+-- 3 December 2026), never while its payment may still be coming through.
+-- Every release is recorded once per request id (who, why, when, the payment
+-- state and pay-by time it replaced, and whether a pause was on); every
+-- refused try is recorded too. No foreign keys, so the record outlives the
+-- booking.
+create table payments_test.hold_release_audit (
+  request_id uuid primary key,
+  actor_id uuid not null,
+  booking_id uuid not null,
+  reason text not null check (length(reason) between 3 and 240),
+  attempt_state text,
+  pay_by timestamptz,
+  paused boolean not null,
+  released_at timestamptz not null default clock_timestamp()
+);
+create index hold_release_audit_booking on payments_test.hold_release_audit(booking_id);
+create table payments_test.hold_release_refusals (
+  id bigint generated always as identity primary key,
+  request_id uuid not null,
+  actor_id uuid not null,
+  booking_id uuid not null,
+  reason text not null,
+  code text not null,
+  refused_at timestamptz not null default clock_timestamp()
+);
+alter table payments_test.hold_release_audit enable row level security;
+alter table payments_test.hold_release_refusals enable row level security;
+revoke all on table payments_test.hold_release_audit, payments_test.hold_release_refusals from public, anon, authenticated, service_role;
+
+create function public.payments_test_admin_holds(p_action text, p_data jsonb default '{}'::jsonb) returns jsonb
+language plpgsql security definer set search_path = '' set statement_timeout = '12s' set lock_timeout = '3s' as $$
+declare request uuid; booking uuid; reason text; prior payments_test.hold_release_audit%rowtype;
+  appointment public.bookings%rowtype; paused boolean; refusal text; attempt text;
+begin
+  -- is_admin() is the live role (stored admin or agent) with an MFA session.
+  if not public.is_admin() then raise exception 'WALLET_FORBIDDEN' using errcode='42501'; end if;
+  if p_data is null or jsonb_typeof(p_data) <> 'object' or octet_length(p_data::text) > 2048 then raise exception 'WALLET_INVALID'; end if;
+  select paused_since is not null into paused from payments_test.customer_pause where id;
+  if p_action = 'list' then
+    return jsonb_build_object('paused', paused,
+      'more', (select count(*) > 100 from public.bookings where status='pending' and online_payment_state='awaiting_payment'),
+      'bookings', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', b.id, 'shop', br.name, 'shopAr', br.name_ar, 'date', b.date, 'time', b.time,
+        'payBy', b.online_payment_due_at, 'held', b.online_payment_due_at <= clock_timestamp(),
+        'checkingPayment', payments_test.payment_uncertain(b.id),
+        'queued', exists(select 1 from payments_test.pause_resume_queue q where q.booking_id = b.id))
+        order by b.online_payment_due_at)
+      from (select * from public.bookings where status='pending' and online_payment_state='awaiting_payment'
+        order by online_payment_due_at limit 100) b
+      join public.branches br on br.id = b.branch_id), '[]'::jsonb));
+  end if;
+  if p_action is distinct from 'release' then raise exception 'WALLET_INVALID'; end if;
+  begin
+    request := nullif(p_data->>'requestId','')::uuid;
+    booking := nullif(p_data->>'bookingId','')::uuid;
+  exception when invalid_text_representation then raise exception 'WALLET_INVALID';
+  end;
+  reason := btrim(coalesce(p_data->>'reason',''));
+  if request is null or booking is null or length(reason) not between 3 and 240 then raise exception 'WALLET_REASON_REQUIRED'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(request::text, 527441));
+  select * into prior from payments_test.hold_release_audit where request_id = request;
+  if found then
+    if prior.actor_id <> auth.uid() or prior.booking_id <> booking or prior.reason <> reason then raise exception 'WALLET_RETRY_CHANGED'; end if;
+    return jsonb_build_object('id', booking, 'released', true);
+  end if;
+  -- Same first lock as a payment checkout, attach or capture for this booking,
+  -- so a payment cannot be part-way through while we decide.
+  perform pg_advisory_xact_lock(hashtextextended(booking::text, 0));
+  select * into appointment from public.bookings where id = booking for update;
+  select a.state into attempt from payments_test.booking_attempts a where a.id = booking;
+  if appointment.id is null or appointment.status <> 'pending'
+     or appointment.online_payment_state is distinct from 'awaiting_payment' then
+    refusal := 'WALLET_PAYMENT_WINDOW_CLOSED';
+  elsif payments_test.payment_uncertain(booking) then
+    refusal := 'WALLET_PAYMENT_UNRESOLVED';
+  end if;
+  if refusal is not null then
+    -- Recorded, then reported as a normal reply (an error would undo the record).
+    insert into payments_test.hold_release_refusals(request_id, actor_id, booking_id, reason, code)
+      values(request, auth.uid(), booking, reason, refusal);
+    return jsonb_build_object('id', booking, 'released', false, 'error', refusal);
+  end if;
+  delete from payments_test.pause_resume_queue where booking_id = booking;
+  perform private.b_wallet_change_state(booking, 'cancelled', 'expired');
+  insert into payments_test.hold_release_audit(request_id, actor_id, booking_id, reason, attempt_state, pay_by, paused)
+    values(request, auth.uid(), booking, reason, attempt, appointment.online_payment_due_at, paused);
+  return jsonb_build_object('id', booking, 'released', true);
+end
+$$;
+revoke all on function public.payments_test_admin_holds(text, jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.payments_test_admin_holds(text, jsonb) to authenticated;
 
 notify pgrst,'reload schema';
 commit;

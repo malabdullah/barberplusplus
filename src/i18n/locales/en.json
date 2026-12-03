@@ -3969,7 +3969,9 @@
       "WALLET_CLEAR_CONFIRMATION_REQUIRED": "Review and confirm the exact balance before clearing your wallet.",
       "WALLET_INSUFFICIENT_BALANCE": "Your wallet balance changed. Check the balance or choose another payment method.",
       "WALLET_PAYMENT_WINDOW_CLOSED": "The time to pay has ended.",
-      "WALLET_RETRY_CHANGED": "This appointment already has a payment attempt. Check its status before trying again."
+      "WALLET_RETRY_CHANGED": "This appointment already has a payment attempt. Check its status before trying again.",
+      "WALLET_PAYMENT_UNRESOLVED": "A payment for this booking may still be coming through. Try again after MyFatoorah confirms it.",
+      "WALLET_REASON_REQUIRED": "Enter a reason of 3 to 240 characters."
     },
     "afterApproval": "Pay online after barber approval",
     "sendRequest": "Request appointment",
@@ -3987,7 +3989,27 @@
     "deletionPending": "Resolve your pending wallet payments, refunds, or paid bookings before deleting your account.",
     "deletionBalance": "Your B-Wallet balance is {{amount}}. You can use it first or clear it when you delete your account.",
     "deletionConsent": "I agree to clear the remaining {{amount}} from B-Wallet.",
-    "paymentHeld": "We're confirming a payment for this booking with the payment provider. This page updates on its own."
+    "paymentHeld": "We're confirming a payment for this booking with the payment provider. This page updates on its own.",
+    "holds": {
+      "title": "Bookings waiting for online payment",
+      "intro": "Approved bookings hold their slot until the customer pays, for up to 60 minutes during a payment pause. You can free a slot early. This cancels the booking and is recorded with your name and reason.",
+      "paused": "New customer payments are paused, so unpaid bookings are being held.",
+      "appointment": "Appointment {{when}}",
+      "payBy": "Pay by {{when}}",
+      "heldSince": "Held past pay-by time {{when}}",
+      "checking": "A payment for this booking is still being confirmed with MyFatoorah, so the slot cannot be freed yet.",
+      "release": "Free slot",
+      "confirm": "Free slot and cancel booking",
+      "confirmText": "The customer will no longer be able to pay for this booking.",
+      "released": "Slot freed. The booking was cancelled and the action recorded.",
+      "empty": "No bookings are waiting for payment.",
+      "more": "Showing the 100 bookings due soonest.",
+      "errors": {
+        "WALLET_PAYMENT_WINDOW_CLOSED": "This booking was already released, paid or cancelled.",
+        "WALLET_RETRY_CHANGED": "This request changed while it was being sent. Start again.",
+        "WALLET_INVALID": "This request was not valid. Reload the page and try again."
+      }
+    }
   },
   "myfatoorahTest": {
     "title": "MyFatoorah checkout",

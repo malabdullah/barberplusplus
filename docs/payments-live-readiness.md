@@ -106,7 +106,7 @@ Test migration `ops/cloud-test/migrations/20261203090000_customer_payment_pause_
   its wait began, counted from the end of the pause. Example: 15 minutes left at
   the start of a 20-minute pause, so 15 minutes again after it. A booking
   approved during the pause keeps its own full 30 minutes.
-- **Maximum hold: 60 minutes per booking** (proposed; owner to accept), counted
+- **Maximum hold: 60 minutes per booking** (accepted by the owner, 3 December 2026), counted
   from when its wait in the pause began (the pause start, or its approval if
   later). After that the unpaid booking is released and ending the pause does
   not extend it. A slot is always released one minute before the appointment
@@ -127,6 +127,18 @@ Test migration `ops/cloud-test/migrations/20261203090000_customer_payment_pause_
   never confirms the released booking.
 - **No resurrection.** Released bookings are cancelled/expired and ending a
   pause never touches them.
+- **Admin can free a slot early** (owner, 3 December 2026). On the Test Admin
+  wallet page, Admin and Super Admin (MFA session) see approved bookings waiting
+  for payment and can free one with a reason (3 to 240 characters). This cancels
+  the booking like an expiry. It is refused while a payment may still be coming
+  through (`WALLET_PAYMENT_UNRESOLVED`), takes the same per-booking lock as a
+  payment capture, is idempotent per request id, and every release is recorded
+  in `payments_test.hold_release_audit` (who, booking, reason, time, the payment
+  state and pay-by time it replaced, whether a pause was on). Refused tries are
+  recorded in `payments_test.hold_release_refusals`. Neither table is tied to
+  the booking row, so the records outlive it. The customer sees the booking as
+  expired, the same as a timed-out payment window. An invoice request that was
+  sent but never answered counts as possibly paid for two hours after the hold.
 - **Known limit (existing rule).** An approved booking has one checkout. If the
   customer opened it and MyFatoorah closes the invoice unpaid, the booking is
   released, pause or not.

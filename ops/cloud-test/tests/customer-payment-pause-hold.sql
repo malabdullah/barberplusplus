@@ -8,7 +8,7 @@ declare member uuid:=gen_random_uuid(); live uuid:=gen_random_uuid(); customer u
  shop uuid; worker uuid; service uuid; base jsonb; quote jsonb; result jsonb; day integer:=2;
  short_pause uuid:=gen_random_uuid(); long_pause uuid:=gen_random_uuid(); in_flight uuid:=gen_random_uuid(); late_approval uuid:=gen_random_uuid();
  remaining interval; i integer; probe public.bookings; due_before timestamptz; stale uuid:=gen_random_uuid(); fresh uuid:=gen_random_uuid();
- late_paid uuid:=gen_random_uuid(); closed uuid:=gen_random_uuid(); at_cutoff uuid:=gen_random_uuid(); stuck uuid:=gen_random_uuid(); view jsonb;
+ late_paid uuid:=gen_random_uuid(); manager uuid:=gen_random_uuid(); manager_factor uuid:=gen_random_uuid(); manager_session uuid:=gen_random_uuid(); closed uuid:=gen_random_uuid(); at_cutoff uuid:=gen_random_uuid(); stuck uuid:=gen_random_uuid(); view jsonb;
 begin
  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values
   (member,member||'@example.test',now(),'{"role":"customer"}'),(admin,admin||'@example.test',now(),'{"role":"agent"}');
@@ -232,8 +232,80 @@ begin
  assert view->>'state'='awaiting_payment' and view->>'held'='true' and view->>'checkingPayment'='false' and view->>'paymentsPaused'='true', view::text;
  perform public.payments_test_sync_customer_pause(false);
 
+ -- 7b. Admin frees a slot early: never while a payment may be coming through,
+ --     once per request id, with a reason, and recorded.
+ insert into payments_test.booking_attempts(id,capability_hash,account_checkout,shop_id,barber_id,appointment,hold_until,total_fils,rate_id,agreement_id,state,approved_booking,provider,session_id,next_check)
+  select fresh,extensions.digest(gen_random_uuid()::text,'sha256'),true,shop,worker,tsrange(bk.date+bk.time,bk.date+bk.time+make_interval(mins=>bk.duration),'[)'),
+   clock_timestamp()+interval '5 minutes',(bk.price*1000)::bigint,r.id,g.id,'pending',true,'myfatoorah','1000009',clock_timestamp()+interval '1 hour'
+  from public.bookings bk
+  cross join lateral (select * from private.settlement_rates where shop_id=shop or shop_id is null order by shop_id nulls last,created_at desc limit 1) r
+  cross join lateral (select * from private.settlement_agreements where shop_id=shop order by created_at desc limit 1) g
+  where bk.id=fresh;
+ assert (select status='pending' and online_payment_state='awaiting_payment' from public.bookings where id=fresh), '7b starts with fresh awaiting payment';
+ -- Only Admin and Super Admin with an MFA session.
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',admin,'session_id',admin_session,'aal','aal1','role','authenticated')::text,true);
+ begin
+  perform public.payments_test_admin_holds('list','{}');
+  assert false, 'aal1 admin listed holds';
+ exception when insufficient_privilege then null;
+ end;
+ insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values(manager,manager||'@example.test',now(),'{"role":"manager"}');
+ insert into auth.mfa_factors(id,user_id,factor_type,status,created_at,updated_at) values(manager_factor,manager,'totp','verified',now(),now());
+ insert into auth.sessions(id,user_id,aal,factor_id) values(manager_session,manager,'aal2',manager_factor);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',manager,'session_id',manager_session,'aal','aal2','role','authenticated')::text,true);
+ begin
+  perform public.payments_test_admin_holds('list','{}');
+  assert false, 'manager listed holds';
+ exception when insufficient_privilege then null;
+ end;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',admin,'session_id',admin_session,'aal','aal2','role','authenticated')::text,true);
+ view:=public.payments_test_admin_holds('list','{}');
+ assert exists(select 1 from jsonb_array_elements(view->'bookings') x where x->>'id'=fresh::text and x->>'checkingPayment'='true'), view::text;
+ view:=public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','Customer asked','requestId',gen_random_uuid()));
+ assert view->>'released'='false' and view->>'error'='WALLET_PAYMENT_UNRESOLVED', view::text;
+ assert (select status='pending' from public.bookings where id=fresh), 'not released with a payment in flight';
+ assert exists(select 1 from payments_test.hold_release_refusals where booking_id=fresh and actor_id=admin and code='WALLET_PAYMENT_UNRESOLVED'), 'refusal recorded';
+ -- An invoice request sent but never answered also counts as possibly paid.
+ update payments_test.booking_attempts set state='creating',session_id=null,hold_until=clock_timestamp()-interval '1 minute' where id=fresh;
+ insert into myfatoorah_test.booking_invoices(attempt_id,create_claimed) values(fresh,true)
+  on conflict (attempt_id) do update set create_claimed=true,invoice_id=null;
+ assert payments_test.payment_uncertain(fresh), 'unanswered invoice request';
+ update myfatoorah_test.booking_invoices set create_claimed=false where attempt_id=fresh;
+ begin
+  perform public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','x','requestId',gen_random_uuid()));
+  assert false, 'no reason accepted';
+ exception when raise_exception then assert sqlerrm='WALLET_REASON_REQUIRED', sqlerrm;
+ end;
+ update payments_test.booking_attempts set state='failed' where id=fresh;
+ result:=jsonb_build_object('id',gen_random_uuid());
+ view:=public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','Customer asked','requestId',result->>'id'));
+ assert view->>'released'='true', view::text;
+ assert (select status='cancelled' and online_payment_state='expired' from public.bookings where id=fresh), 'admin release cancels';
+ assert (select actor_id=admin and reason='Customer asked' from payments_test.hold_release_audit where request_id=(result->>'id')::uuid), 'admin release recorded';
+ view:=public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','Customer asked','requestId',result->>'id'));
+ assert view->>'released'='true' and (select count(*)=1 from payments_test.hold_release_audit where booking_id=fresh), 'retry is idempotent';
+ begin
+  perform public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','Changed reason','requestId',result->>'id'));
+  assert false, 'changed retry accepted';
+ exception when raise_exception then assert sqlerrm='WALLET_RETRY_CHANGED', sqlerrm;
+ end;
+ view:=public.payments_test_admin_holds('release',jsonb_build_object('bookingId',fresh,'reason','Again','requestId',gen_random_uuid()));
+ assert view->>'released'='false' and view->>'error'='WALLET_PAYMENT_WINDOW_CLOSED', view::text;
+ assert (select attempt_state='failed' and paused=false and pay_by is not null from payments_test.hold_release_audit where booking_id=fresh), 'audit has payment state, pay-by and pause';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',member,'session_id',live,'aal','aal1','role','authenticated')::text,true);
+ begin
+  perform public.payments_test_admin_holds('list','{}');
+  assert false, 'customer listed holds';
+ exception when insufficient_privilege then null;
+ end;
+ perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+ assert has_function_privilege('authenticated','public.payments_test_admin_holds(text,jsonb)','execute');
+ assert not has_function_privilege('anon','public.payments_test_admin_holds(text,jsonb)','execute');
+ assert not has_table_privilege('authenticated','payments_test.hold_release_audit','select');
+ assert not has_table_privilege('authenticated','payments_test.hold_release_refusals','select');
+
  -- 8. Ending a pause never brings back a released slot.
- assert (select count(*)=0 from public.bookings where id in (long_pause,stale,closed,at_cutoff,in_flight) and status<>'cancelled'), 'no resurrection';
+ assert (select count(*)=0 from public.bookings where id in (long_pause,stale,closed,at_cutoff,in_flight,fresh) and status<>'cancelled'), 'no resurrection';
 
  -- 9. Idempotent and service-role only.
  result:=public.payments_test_sync_customer_pause(false);
