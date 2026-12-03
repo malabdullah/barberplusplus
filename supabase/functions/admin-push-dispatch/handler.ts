@@ -70,7 +70,9 @@ export function createAnnouncementDispatcher(deps: Dependencies) {
       if (diff || !config.dispatchSecret) {
         return reply(403, { error: 'FORBIDDEN' });
       }
-      if (!runtime || !config.announcementEnabled) return switchedOff('DELIVERY_DISABLED');
+      // A wrong app or API address is a broken deployment, not a switch-off: no marker.
+      if (!runtime) return reply(503, { error: 'DELIVERY_DISABLED' });
+      if (!config.announcementEnabled) return switchedOff('DELIVERY_DISABLED');
       if (
         config.announcementApiUrl !== runtime.apiUrl ||
         config.apiUrl !== runtime.apiUrl || config.topic !== runtime.topic ||
@@ -80,7 +82,7 @@ export function createAnnouncementDispatcher(deps: Dependencies) {
       if (
         !['capture', 'apns'].includes(config.deliveryMode) ||
         config.deliveryMode === 'capture' && deps.environment !== 'cloud-test'
-      ) return config.deliveryMode === 'capture' ? switchedOff('DELIVERY_DISABLED') : reply(503, { error: 'DELIVERY_DISABLED' });
+      ) return reply(503, { error: 'DELIVERY_DISABLED' });
       if (
         config.deliveryMode === 'apns' &&
         !hasAPNsCredential(config)

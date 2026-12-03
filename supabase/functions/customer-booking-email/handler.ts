@@ -15,7 +15,9 @@ export function createBookingEmailHandler(deps:Dependencies){return async(req:Re
  if(req.method!=='POST'||!/^[0-9a-f]{64}$/.test(secret))return reply(403,{error:'FORBIDDEN'});
  const test=deps.environment==='cloud-test'&&deps.apiUrl==='https://qvkucvcjmojjbphlzlks.supabase.co'&&deps.appUrl==='https://barber-test.alabdullah-cs.workers.dev';
  const prod=deps.environment==='production'&&deps.apiUrl==='https://srv1073968.hstgr.cloud'&&deps.appUrl==='https://www.barberplusplus.com';
- if(!test&&!prod)return switchedOff('NOT_CONFIGURED');
+ // A wrong app or API address is a broken deployment, not a switch-off: it is
+ // refused the same way but has no marker, so Test error reporting sees it.
+ if(!test&&!prod)return reply(503,{error:'NOT_CONFIGURED'});
  try{
   const cfg=await deps.configuration();
   if(!cfg||!await equal(secret,cfg.secret||''))return reply(403,{error:'FORBIDDEN'});

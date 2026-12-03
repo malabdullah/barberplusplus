@@ -19,7 +19,8 @@ export function createBookingPushDispatcher(deps: Dependencies) {
     let stage = 'configuration';
     const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
     if (request.method !== 'POST' || !/^[0-9a-f]{64}$/.test(request.headers.get('x-push-secret') || '')) return reply(403, { error: 'FORBIDDEN' });
-    if (!runtime) return switchedOff('PUSH_NOT_CONFIGURED');
+    // A wrong app or API address is a broken deployment, not a switch-off: no marker.
+    if (!runtime) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
     try {
       const config = await deps.configuration();
       const value = request.headers.get('x-push-secret') || '';

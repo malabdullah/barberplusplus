@@ -1,4 +1,4 @@
-import { androidRuntime } from '../customer-auth/android-runtime.ts';
+import { androidDeployment } from '../customer-auth/android-runtime.ts';
 import { validCredential, type AndroidJob, type Credential, type FCMTarget, type Outcome } from './fcm.ts';
 import { switchedOff } from '../_shared/switched-off.ts';
 type Configuration = { apiUrl: string; projectId: string; packageName: string; mode: string; credential: Credential | null; enabled?: boolean; senderEmail?: string };
@@ -9,8 +9,11 @@ type Dependencies = { environment: string; appUrl: string; publicUrl: string; an
 export function createAndroidPushDispatcher(deps: Dependencies) {
   const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
   return async (request: Request) => {
-    const runtime = androidRuntime(deps);
-    if (!runtime || (runtime.environment === 'production' && deps.androidPushEnabled !== true)) return switchedOff('PUSH_NOT_CONFIGURED');
+    // A wrong app or API address is a broken deployment, not a switch-off: no
+    // marker. Live Android or Live Android push left off is an explicit setting.
+    const runtime = androidDeployment(deps);
+    if (!runtime) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
+    if (runtime.environment === 'production' && (deps.androidEnabled !== true || deps.androidPushEnabled !== true)) return switchedOff('PUSH_NOT_CONFIGURED');
     const bearer = request.headers.get('authorization')?.replace(/^Bearer /i, '') || '';
     const dispatchSecret = request.headers.get('x-android-push-secret') || '';
     if (request.method !== 'POST') return reply(403, { error: 'FORBIDDEN' });
