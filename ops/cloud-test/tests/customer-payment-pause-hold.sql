@@ -1,14 +1,14 @@
 -- Hosted Test only. Synthetic fixtures inside one transaction that is rolled
 -- back. Run after 20261203090000_customer_payment_pause_hold.sql.
 begin;
-do $$
+do $qa$
 <<qa>>
 declare member uuid:=gen_random_uuid(); live uuid:=gen_random_uuid(); customer uuid:=gen_random_uuid();
  admin uuid:=gen_random_uuid(); admin_session uuid:=gen_random_uuid(); factor uuid:=gen_random_uuid();
  shop uuid; worker uuid; service uuid; base jsonb; quote jsonb; result jsonb; day integer:=2;
  short_pause uuid:=gen_random_uuid(); long_pause uuid:=gen_random_uuid(); in_flight uuid:=gen_random_uuid(); late_approval uuid:=gen_random_uuid();
  remaining interval; i integer; probe public.bookings; due_before timestamptz; stale uuid:=gen_random_uuid(); fresh uuid:=gen_random_uuid();
- late_paid uuid:=gen_random_uuid(); manager uuid:=gen_random_uuid(); manager_factor uuid:=gen_random_uuid(); manager_session uuid:=gen_random_uuid(); closed uuid:=gen_random_uuid(); at_cutoff uuid:=gen_random_uuid(); stuck uuid:=gen_random_uuid(); view jsonb;
+ late_paid uuid:=gen_random_uuid(); manager uuid:=gen_random_uuid(); manager_factor uuid:=gen_random_uuid(); manager_session uuid:=gen_random_uuid(); closed uuid:=gen_random_uuid(); at_cutoff uuid:=gen_random_uuid(); stuck uuid:=gen_random_uuid(); view jsonb; unanswered uuid:=gen_random_uuid();
 begin
  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values
   (member,member||'@example.test',now(),'{"role":"customer"}'),(admin,admin||'@example.test',now(),'{"role":"agent"}');
@@ -22,8 +22,8 @@ begin
  update public.barbers set auto_confirm_bookings=false where id=worker;
  assert (select paused_since is null from payments_test.customer_pause), 'starts unpaused';
 
- -- Ten approved bookings awaiting payment, on separate days.
- foreach result in array array[to_jsonb(short_pause),to_jsonb(long_pause),to_jsonb(in_flight),to_jsonb(late_approval),to_jsonb(stale),to_jsonb(fresh),to_jsonb(late_paid),to_jsonb(closed),to_jsonb(at_cutoff),to_jsonb(stuck)] loop
+ -- Eleven approved bookings awaiting payment, on separate days.
+ foreach result in array array[to_jsonb(short_pause),to_jsonb(long_pause),to_jsonb(in_flight),to_jsonb(late_approval),to_jsonb(stale),to_jsonb(fresh),to_jsonb(late_paid),to_jsonb(closed),to_jsonb(at_cutoff),to_jsonb(stuck),to_jsonb(unanswered)] loop
   base:=jsonb_build_object('branch_id',shop,'barber_id',worker,'service_ids',jsonb_build_array(service),
    'date',((now() at time zone 'Asia/Kuwait')::date+day)::text);
   quote:=public.myfatoorah_test_booking('slots',null,base);
@@ -39,8 +39,9 @@ begin
  end loop;
 
 
- -- 0. Pure rules: the resumed pay-by is capped one minute before the
- --    appointment; a wait begins at the pause start or the approval.
+ -- 0. Reference rules (resumed_due is the formula the queue implements as
+ --    resume time + time left): capped one minute before the appointment; a
+ --    wait begins at the pause start or the approval.
  assert payments_test.resumed_due(now()+interval '10 minutes',now()-interval '20 minutes',now()+interval '15 minutes',now())=now()+interval '15 minutes', 'resume capped at cutoff';
  assert payments_test.resumed_due(now()-interval '5 minutes',now()-interval '20 minutes',now()+interval '1 day',now())=now()+interval '15 minutes', 'time left restored';
  assert payments_test.pause_wait_start(now()+interval '26 minutes',now()-interval '20 minutes')=now()-interval '4 minutes', 'approval during pause';
@@ -138,6 +139,30 @@ begin
  assert payments_test.payment_uncertain(closed), 'checkout being created';
  update payments_test.booking_attempts set state='failed' where id=closed;
  assert not payments_test.payment_uncertain(closed), 'provider-closed';
+ -- An invoice request sent but never answered stays evidence at any age: held
+ -- for two hours after the hold, then released and listed; Admin can never free it.
+ insert into payments_test.booking_attempts(id,capability_hash,account_checkout,shop_id,barber_id,appointment,hold_until,total_fils,rate_id,agreement_id,state,approved_booking,provider,next_check)
+  select unanswered,extensions.digest(gen_random_uuid()::text,'sha256'),true,shop,worker,tsrange(bk.date+bk.time,bk.date+bk.time+make_interval(mins=>bk.duration),'[)'),
+   clock_timestamp()-interval '119 minutes',(bk.price*1000)::bigint,r.id,g.id,'expired',true,'myfatoorah',clock_timestamp()+interval '1 hour'
+  from public.bookings bk
+  cross join lateral (select * from private.settlement_rates where shop_id=shop or shop_id is null order by shop_id nulls last,created_at desc limit 1) r
+  cross join lateral (select * from private.settlement_agreements where shop_id=shop order by created_at desc limit 1) g
+  where bk.id=unanswered;
+ insert into myfatoorah_test.booking_invoices(attempt_id,create_claimed) values(unanswered,true);
+ perform set_config('barber.b_wallet_operation',unanswered::text,true);
+ update public.bookings set online_payment_due_at=clock_timestamp()-interval '119 minutes' where id=unanswered;
+ perform set_config('barber.b_wallet_operation','',true);
+ for i in 1..30 loop perform private.b_wallet_expire_approvals(); end loop;
+ assert (select status='pending' from public.bookings where id=unanswered), 'unanswered create held within two hours';
+ update payments_test.booking_attempts set hold_until=clock_timestamp()-interval '121 minutes' where id=unanswered;
+ assert payments_test.payment_uncertain(unanswered) and not payments_test.payment_unresolved(unanswered), 'still evidence after two hours';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',admin,'session_id',admin_session,'aal','aal2','role','authenticated')::text,true);
+ view:=public.payments_test_admin_holds('release',jsonb_build_object('bookingId',unanswered,'reason','Boundary check','requestId',gen_random_uuid()));
+ perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+ assert view->>'error'='WALLET_PAYMENT_UNRESOLVED', 'Admin cannot free an unanswered create: '||view::text;
+ for i in 1..30 loop perform private.b_wallet_expire_approvals(); end loop;
+ assert (select status='cancelled' and online_payment_state='expired' from public.bookings where id=unanswered), 'unanswered create released after two hours';
+ assert (select attempt_state='expired' from payments_test.payment_release_review where booking_id=unanswered), 'unanswered create listed for review';
  -- MyFatoorah silent for two hours after the hold: released and listed.
  update payments_test.booking_attempts set hold_until=clock_timestamp()-interval '121 minutes' where id=in_flight;
  assert payments_test.payment_uncertain(in_flight) and not payments_test.payment_unresolved(in_flight), 'out of the provider window';
@@ -179,7 +204,7 @@ begin
  perform set_config('barber.b_wallet_operation','',true);
  execute format($f$create function pg_temp.qa_refuse() returns trigger language plpgsql as $b$ begin
    if new.id=%L and new.online_payment_due_at is distinct from old.online_payment_due_at then raise exception 'QA_REFUSED'; end if;
-   return new; end $b$$f$, stuck);
+   return new; end $b$ $f$, stuck);
  create trigger qa_refuse before update on public.bookings for each row execute function pg_temp.qa_refuse();
  result:=public.payments_test_sync_customer_pause(false);
  assert result->>'failed'='1' and result->>'outstanding'='1' and result->>'paused'='false', result::text;
@@ -187,16 +212,27 @@ begin
  assert due_before > clock_timestamp(), 'fresh booking restored';
  for i in 1..30 loop perform private.b_wallet_expire_approvals(); end loop;
  assert (select status='pending' from public.bookings where id=stuck), 'queued booking stays held';
- -- A new pause first retries the queue; a booking still failing keeps its
- -- first pause's times and stays held.
+ assert (select remaining between interval '7 minutes 50 seconds' and interval '8 minutes 10 seconds' from payments_test.pause_resume_queue where booking_id=stuck), 'queued with 8 minutes left';
+ -- Back-to-back: pause 1 ended 16 minutes ago with the booking still queued
+ -- (8 minutes left), pause 2 began a minute later and lasted 15 minutes. At
+ -- pause 2's start the booking had 7 minutes left; that is what it gets.
+ update payments_test.pause_resume_queue set resumed_at=clock_timestamp()-interval '16 minutes' where booking_id=stuck;
  result:=public.payments_test_sync_customer_pause(true);
  assert result->>'paused'='true' and result->>'failed'='1' and result->>'outstanding'='1', result::text;
+ update payments_test.customer_pause set paused_since=clock_timestamp()-interval '15 minutes';
+ for i in 1..30 loop perform private.b_wallet_expire_approvals(); end loop;
+ assert (select status='pending' from public.bookings where id=stuck), 'held through the second pause';
+ result:=public.payments_test_sync_customer_pause(false);
+ assert result->>'failed'='1' and result->>'outstanding'='1', result::text;
+ assert (select remaining between interval '6 minutes 50 seconds' and interval '7 minutes 10 seconds' from payments_test.pause_resume_queue where booking_id=stuck), 'carried over 7 minutes';
  drop trigger qa_refuse on public.bookings;
  result:=public.payments_test_sync_customer_pause(false);
  assert (result->>'restored')::int>=1 and result->>'failed'='0' and result->>'outstanding'='0', result::text;
  select online_payment_due_at-clock_timestamp() into remaining from public.bookings where id=stuck;
- assert remaining between interval '7 minutes' and interval '9 minutes', 'retry restores the 8 minutes left: '||remaining;
- assert (select online_payment_due_at between due_before and due_before+interval '5 seconds' from public.bookings where id=fresh), 'not extended twice';
+ assert remaining between interval '6 minutes' and interval '8 minutes', 'retry restores the 7 minutes left: '||remaining;
+ -- fresh was restored once after pause 1 and then waited through the real
+ -- 15-minute pause 2: exactly 15 more minutes, not a second pause-1 credit.
+ assert (select online_payment_due_at between due_before+interval '14 minutes 50 seconds' and due_before+interval '15 minutes 10 seconds' from public.bookings where id=fresh), 'not extended twice';
 
  -- 6. Stale start reports: a copy that booted before the end is ignored; a
  --    copy that booted well after it, or the operator, starts a pause.
@@ -316,5 +352,5 @@ begin
  assert not has_table_privilege('authenticated','payments_test.customer_pause','select');
  assert not has_table_privilege('authenticated','payments_test.payment_release_review','select');
  assert not has_function_privilege('authenticated','payments_test.sync_customer_pause(boolean,timestamptz)','execute');
-end qa $$;
+end qa $qa$;
 rollback;

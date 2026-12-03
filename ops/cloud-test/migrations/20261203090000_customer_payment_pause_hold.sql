@@ -48,10 +48,14 @@ create table payments_test.customer_pause (
 );
 insert into payments_test.customer_pause default values;
 
+-- remaining: the time the booking had left when its wait in the pause began;
+-- restored as resumed_at + remaining. If a new pause starts while a booking is
+-- still queued, ending that pause carries over what was left of it.
 create table payments_test.pause_resume_queue (
   booking_id uuid primary key references public.bookings(id) on delete cascade,
   since timestamptz not null,
-  resumed_at timestamptz not null
+  resumed_at timestamptz not null,
+  remaining interval not null check (remaining >= interval '0')
 );
 
 create table payments_test.payment_release_review (
@@ -73,8 +77,10 @@ returns timestamptz language sql immutable set search_path = '' as $$
   select greatest(p_since, p_due - interval '30 minutes')
 $$;
 
--- The pay-by time after a pause ends at p_resumed: the time it had left when
--- its wait began, counted from p_resumed, capped at the cutoff.
+-- Reference formula, used by the tests: the pay-by time after a pause ends at
+-- p_resumed is the time it had left when its wait began, counted from
+-- p_resumed, capped at the cutoff. The resume queue stores that time left and
+-- applies it as resumed_at + remaining.
 create function payments_test.resumed_due(p_due timestamptz, p_since timestamptz, p_cutoff timestamptz, p_resumed timestamptz)
 returns timestamptz language sql immutable set search_path = '' as $$
   select least(p_cutoff, p_due + greatest(interval '0', p_resumed - payments_test.pause_wait_start(p_due, p_since)))
@@ -91,9 +97,9 @@ returns boolean language sql stable set search_path = '' as $$
     or (a.state = 'creating' and a.hold_until > clock_timestamp())
     or (a.state = 'expired' and a.session_id is not null)
     -- The invoice request was sent but its answer never recorded: the invoice
-    -- may exist at MyFatoorah. Treated as possibly paid for two hours.
+    -- may exist at MyFatoorah. This stays evidence at any age; only the slot
+    -- hold is bounded (payment_unresolved), and release routes it to review.
     or (a.state in ('creating','expired') and a.session_id is null
-      and a.hold_until > clock_timestamp() - interval '2 hours'
       and exists(select 1 from myfatoorah_test.booking_invoices i
         where i.attempt_id = a.id and i.create_claimed and i.invoice_id is null))))
 $$;
@@ -133,8 +139,12 @@ begin
   for appointment in select b.id from public.bookings b
     left join payments_test.pause_resume_queue q on q.booking_id = b.id
     where b.status='pending' and b.online_payment_state='awaiting_payment'
-      -- A booking still queued for restoring keeps the pause it waited through.
-      and payments_test.awaiting_release_due(b, coalesce(q.since, since))
+      -- A booking still queued for restoring is held under the current pause,
+      -- or else under the pause it waited through.
+      and (payments_test.awaiting_release_due(b, coalesce(since, q.since))
+        -- Between pauses, a queued booking whose restore keeps failing still
+        -- ends at its own restored pay-by time.
+        or (since is null and q.booking_id is not null and q.resumed_at + q.remaining <= clock_timestamp()))
       -- Only the provider decides a possibly paid slot before the cutoff.
       and (not payments_test.payment_unresolved(b.id)
         or ((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute' <= clock_timestamp())
@@ -169,11 +179,11 @@ begin
         else failed := failed + 1; end if;
         continue;
       end if;
-      delete from payments_test.pause_resume_queue q where q.booking_id = booking returning q.since, q.resumed_at into item;
+      delete from payments_test.pause_resume_queue q where q.booking_id = booking returning q.resumed_at, q.remaining into item;
       if not found then continue; end if;
       perform set_config('barber.b_wallet_operation', booking::text, true);
-      update public.bookings b set online_payment_due_at = payments_test.resumed_due(b.online_payment_due_at,
-          item.since, ((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute', item.resumed_at)
+      update public.bookings b set online_payment_due_at = least(((b.date + b.time) at time zone 'Asia/Kuwait') - interval '1 minute',
+          item.resumed_at + item.remaining)
         where b.id = booking and b.status='pending' and b.online_payment_state='awaiting_payment';
       if found then restored := restored + 1; end if;
       perform set_config('barber.b_wallet_operation', coalesce(prior, ''), true);
@@ -210,11 +220,21 @@ begin
     end if;
   else
     if state.paused_since is not null then
-      insert into payments_test.pause_resume_queue(booking_id, since, resumed_at)
-        select b.id, state.paused_since, clock_timestamp() from public.bookings b
-        where b.status='pending' and b.online_payment_state='awaiting_payment'
-          and payments_test.pause_wait_start(b.online_payment_due_at, state.paused_since) + interval '60 minutes' > clock_timestamp()
-        on conflict (booking_id) do nothing;
+      insert into payments_test.pause_resume_queue as q (booking_id, since, resumed_at, remaining)
+        select b.id, state.paused_since, clock_timestamp(),
+            greatest(interval '0', b.online_payment_due_at - payments_test.pause_wait_start(b.online_payment_due_at, state.paused_since))
+          from public.bookings b
+          left join payments_test.pause_resume_queue old on old.booking_id = b.id
+          where b.status='pending' and b.online_payment_state='awaiting_payment'
+            -- Within its maximum hold for this pause (a booking still queued
+            -- from the last pause waited from this pause's start).
+            and case when old.booking_id is null
+              then payments_test.pause_wait_start(b.online_payment_due_at, state.paused_since)
+              else state.paused_since end + interval '60 minutes' > clock_timestamp()
+        -- Still queued from the last pause: it had (last end + remaining)
+        -- when this pause began; carry over what was left of that.
+        on conflict (booking_id) do update set since = excluded.since, resumed_at = excluded.resumed_at,
+          remaining = greatest(interval '0', q.resumed_at + q.remaining - excluded.since);
       update payments_test.customer_pause set paused_since = null, resumed_at = clock_timestamp() where id;
     end if;
     -- Restore queued bookings, including any left by an earlier try.

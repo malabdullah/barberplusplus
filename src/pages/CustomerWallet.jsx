@@ -34,7 +34,20 @@ function Wallet({ owner }) {
         const status = await walletRpc('status');
         if (!live) return;
         if (!status.enabled) { setSummary({ disabled: true }); return; }
-        const reply = await (id ? walletTopupState('check', { id }) : walletTopupState('latest')).catch(() => null);
+        // A saved top-up that the server says does not exist (for example a
+        // start refused by a pause) is forgotten, and the latest state is used
+        // instead; any other failure keeps it, since the outcome is uncertain.
+        let reply = null;
+        if (id) {
+          try { reply = await walletTopupState('check', { id }); }
+          catch (failure) {
+            if (failure.message === 'WALLET_NOT_FOUND') {
+              // Only if a new top-up has not been started meanwhile.
+              try { if (!running.current && sessionStorage.getItem(storageKey) === id) sessionStorage.removeItem(storageKey); } catch { /* storage unavailable */ }
+              reply = await walletTopupState('latest').catch(() => null);
+            }
+          }
+        } else reply = await walletTopupState('latest').catch(() => null);
         const data = await walletRpc('summary');
         if (live) { setSummary(data); setTopup(reply?.topup ?? null); if (reply) setServerPaused(reply.paused); }
       } catch { if (live) setError('WALLET_UNAVAILABLE'); }
@@ -57,15 +70,22 @@ function Wallet({ owner }) {
     running.current = true; setBusy(true); setError('');
     try {
       if (request.current?.amountFils !== amountFils) request.current = { amountFils, id: crypto.randomUUID() };
-      sessionStorage.setItem(storageKey, request.current.id);
+      try { sessionStorage.setItem(storageKey, request.current.id); } catch { /* storage unavailable */ }
       const { topup: result, paused } = await walletTopupState('start', { ...request.current, language: i18n.language });
       setServerPaused(paused);
-      sessionStorage.setItem(storageKey, result.id);
+      try { sessionStorage.setItem(storageKey, result.id); } catch { /* storage unavailable */ }
       setTopup(result);
       const link = onlinePaymentLink(result.checkoutUrl);
       if (link) window.location.assign(link);
       if (result.state === 'failed') request.current = null;
-    } catch (failure) { setError(failure.message); if (failure.message === 'WALLET_DISABLED') setServerPaused(true); }
+    } catch (failure) {
+      setError(failure.message);
+      // Refused before anything was created: nothing to check later.
+      if (failure.message === 'WALLET_DISABLED') {
+        setServerPaused(true); request.current = null;
+        try { sessionStorage.removeItem(storageKey); } catch { /* storage unavailable */ }
+      }
+    }
     finally { running.current = false; setBusy(false); }
   }
   async function more() {

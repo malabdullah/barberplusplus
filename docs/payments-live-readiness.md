@@ -138,7 +138,8 @@ Test migration `ops/cloud-test/migrations/20261203090000_customer_payment_pause_
   recorded in `payments_test.hold_release_refusals`. Neither table is tied to
   the booking row, so the records outlive it. The customer sees the booking as
   expired, the same as a timed-out payment window. An invoice request that was
-  sent but never answered counts as possibly paid for two hours after the hold.
+  sent but never answered counts as possibly paid at any age: Admin can never
+free it, and the timer releases it two hours after the hold with a review entry.
 - **Known limit (existing rule).** An approved booking has one checkout. If the
   customer opened it and MyFatoorah closes the invoice unpaid, the booking is
   released, pause or not.
@@ -153,7 +154,15 @@ restart an ended pause. A failed report is logged and never
 blocks a reply.
 
 Ending is recoverable. Every booking to restore is first queued with the pause
-start and the moment the pause ended, then restored one by one. A booking that
+start, the moment the pause ended and the time it had left, then restored one by
+one as end time plus time left. If a new pause starts while a booking is still
+queued, ending that pause carries over what it had left when the new pause
+began (for example 8 minutes left, the second pause starts a minute after the
+first ended, so 7 minutes after the second). Between pauses, a booking whose restore keeps failing
+still ends at its own restored pay-by time. The 60-minute maximum limits how
+long a booking is held during a pause; after the pause it gets back its own
+remaining time (at most its original 30 minutes), so the longest total is about
+90 minutes from when its wait began, never past the appointment cutoff. A booking that
 cannot be updated stays queued, keeps being held under its own 60-minute
 maximum, and is restored by the next end call (a new pause start also retries
 the queue first). A restored booking leaves the
