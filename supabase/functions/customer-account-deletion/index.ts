@@ -7,6 +7,7 @@ import { deletionConfiguration, deletionRuntimeMatches, withDeletionActivation, 
 import { createDeletionMailer } from './mail.ts';
 import { createDeletionCleanup } from './cleanup.ts';
 import { appleConfiguration, createAppleActions, createAppleProvider } from './apple.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 declare const EdgeRuntime: { waitUntil: (work: Promise<void>) => void };
 const url = Deno.env.get('SUPABASE_URL') || '';
 const appUrl = Deno.env.get('APP_URL') || '';
@@ -62,7 +63,7 @@ const handler = withCloudTestGateway(withDeletionActivation(configuration, runti
   },
   mail: deliverMail,
 })));
-Deno.serve(async req => {
+Deno.serve(withErrorReporting('customer-account-deletion', async req => {
   if (!req.headers.has('x-account-deletion-worker')) return handler(req);
   if (!configuration.cleanupEnabled || req.method !== 'POST' || req.headers.has('origin')) return Response.json({ error: 'FORBIDDEN' }, { status: 403 });
   try {
@@ -75,4 +76,4 @@ Deno.serve(async req => {
     EdgeRuntime.waitUntil(Promise.all(jobs.map(process)).then(() => {}));
     return Response.json({ accepted: jobs.length }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
   } catch { return Response.json({ error: 'UNAVAILABLE' }, { status: 503 }); }
-});
+}));

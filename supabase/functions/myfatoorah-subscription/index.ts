@@ -2,6 +2,7 @@ import 'jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts';
 import { createTestBoundary } from '../_shared/test-boundary.ts';
 import { createHandler, testProject } from './handler.ts';
 import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const project = Deno.env.get('SUPABASE_URL') || '';
 const site = Deno.env.get('APP_URL') || '';
@@ -29,10 +30,10 @@ async function rpc(name: string, apiKey: string, token: string, args: unknown) {
   return data;
 }
 
-Deno.serve(enabled ? createHandler({
+Deno.serve(withErrorReporting('myfatoorah-subscription', enabled ? createHandler({
   token: Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '',
   acceptsNew: controls.acceptsSubscriptions,
   allowsStaff: req => boundary.allows(req),
   manager: (token, action, data) => rpc('myfatoorah_test_manager', anonKey, token, { p_action: action, p_data: data }),
   provider: (action, id, data) => rpc('myfatoorah_test_provider', serviceKey, serviceKey, { p_action: action, p_id: id, p_data: data }),
-}) : () => new Response(null, { status: 404 }));
+}) : () => new Response(null, { status: 404 })));

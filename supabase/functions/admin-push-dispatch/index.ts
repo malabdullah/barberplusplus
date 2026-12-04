@@ -6,6 +6,7 @@ import { createAnnouncementDispatcher } from './handler.ts';
 import { createFCMToken, LIVE_TARGET } from '../customer-android-push-dispatch/fcm.ts';
 import { sendAndroidAnnouncement } from './android.ts';
 import { createAndroidAcceptanceDispatcher } from './acceptance.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const androidToken = createFCMToken();
 const admin = createClient(
   Deno.env.get('SUPABASE_URL') || '',
@@ -58,4 +59,4 @@ const acceptance = createAndroidAcceptanceDispatcher({
   token: (credential, senderEmail) => androidToken(credential, { ...LIVE_TARGET, senderEmail }),
   send: (job, token) => sendAndroidAnnouncement(job, token, fetch),
 });
-Deno.serve((request) => request.headers.get('x-push-purpose') === 'android-acceptance' ? acceptance(request) : general(request));
+Deno.serve(withErrorReporting('admin-push-dispatch', (request) => request.headers.get('x-push-purpose') === 'android-acceptance' ? acceptance(request) : general(request)));

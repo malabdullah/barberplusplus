@@ -2,6 +2,7 @@ import { withCloudTestGateway } from '../_shared/test-boundary.ts';
 import "jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.89.0";
 import { getAppUrl } from "../_shared/environment.ts";
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": getAppUrl(),
@@ -261,7 +262,7 @@ async function getFromDatabase(lang: string, includeAreas: boolean, governorateI
   });
 }
 
-Deno.serve(withCloudTestGateway(async (req: Request) => {
+Deno.serve(withErrorReporting('get-kuwait-governorates', withCloudTestGateway(async (req: Request) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response(null, {
@@ -375,4 +376,4 @@ Deno.serve(withCloudTestGateway(async (req: Request) => {
       }
     );
   }
-}));
+})));

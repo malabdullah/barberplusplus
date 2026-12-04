@@ -1,6 +1,7 @@
 import type { AnnouncementJob } from './delivery.ts';
 import { androidAnnouncementPayload } from './android.ts';
 import { type Credential, LIVE_TARGET, validCredential } from '../customer-android-push-dispatch/fcm.ts';
+import { switchedOff } from '../_shared/switched-off.ts';
 
 type Configuration = { enabled: boolean; dispatchSecret: string; apiUrl: string; projectId: string; packageName: string; senderEmail: string; credential: Credential };
 type Result = { status: number; reason: string; providerId: string };
@@ -28,7 +29,8 @@ export function createAndroidAcceptanceDispatcher(deps: Dependencies) {
       let different = 0;
       for (let i = 0; i < a.length; i++) different |= a[i] ^ b[i];
       if (different || !config.dispatchSecret) return reply(403, { error: 'FORBIDDEN' });
-      if (!config.enabled || config.apiUrl !== 'https://srv1073968.hstgr.cloud' || config.projectId !== LIVE_TARGET.projectId
+      if (!config.enabled) return switchedOff('DELIVERY_DISABLED');
+      if (config.apiUrl !== 'https://srv1073968.hstgr.cloud' || config.projectId !== LIVE_TARGET.projectId
         || config.packageName !== LIVE_TARGET.packageName || !validCredential(config.credential, { ...LIVE_TARGET, senderEmail: config.senderEmail })) {
         return reply(503, { error: 'DELIVERY_DISABLED' });
       }

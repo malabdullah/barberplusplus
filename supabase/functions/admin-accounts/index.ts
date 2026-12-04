@@ -4,11 +4,12 @@ import {withCloudTestGateway} from '../_shared/test-boundary.ts';
 import {getAppUrl} from '../_shared/environment.ts';
 import {sendTestEmail} from '../customer-auth/test-mail.ts';
 import {createAdminAccountsHandler} from './handler.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const url=Deno.env.get('SUPABASE_URL')||'';
 const options={auth:{persistSession:false,autoRefreshToken:false}};
 const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'',options);
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-Deno.serve(withCloudTestGateway(createAdminAccountsHandler({
+Deno.serve(withErrorReporting('admin-accounts', withCloudTestGateway(createAdminAccountsHandler({
  appUrl:getAppUrl(),
  manage:async(token,action,data)=>{
   const caller=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')||'',{...options,global:{headers:{Authorization:'Bearer '+token}}});
@@ -31,4 +32,4 @@ Deno.serve(withCloudTestGateway(createAdminAccountsHandler({
   const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','Idempotency-Key':'admin-invite/'+key},body:JSON.stringify({from:'Barber++ <noreply@barberplusplus.com>',reply_to:'support@barberplusplus.com',to:[email],subject:'Your Barber++ Admin invitation',text,html}),signal:AbortSignal.timeout(15000)});
   if(!r.ok)throw Error('EMAIL_UNAVAILABLE');
  }
-})));
+}))));

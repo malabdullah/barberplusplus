@@ -3,5 +3,6 @@ window.__BARBER_CONFIG__ = Object.freeze({
   appUrl: '${APP_URL}',
   supabaseUrl: '${SUPABASE_PUBLIC_URL}',
   supabasePublishableKey: '${SUPABASE_PUBLISHABLE_KEY}',
-  release: '${APP_RELEASE}'
+  release: '${APP_RELEASE}',
+  sentryDsn: '${SENTRY_DSN_WEB}'
 });

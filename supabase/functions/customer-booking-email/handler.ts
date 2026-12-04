@@ -1,4 +1,5 @@
 import {bookingEmail,type BookingEmailJob,type Email} from './message.ts';
+import { switchedOff } from '../_shared/switched-off.ts';
 type Configuration={enabled:boolean;apiUrl:string;secret:string};
 type Dependencies={environment:string;appUrl:string;apiUrl:string;configuration:()=>Promise<Configuration|null>;
  claim:()=>Promise<BookingEmailJob[]>;validate:(job:BookingEmailJob)=>Promise<boolean>;
@@ -14,11 +15,14 @@ export function createBookingEmailHandler(deps:Dependencies){return async(req:Re
  if(req.method!=='POST'||!/^[0-9a-f]{64}$/.test(secret))return reply(403,{error:'FORBIDDEN'});
  const test=deps.environment==='cloud-test'&&deps.apiUrl==='https://qvkucvcjmojjbphlzlks.supabase.co'&&deps.appUrl==='https://barber-test.alabdullah-cs.workers.dev';
  const prod=deps.environment==='production'&&deps.apiUrl==='https://srv1073968.hstgr.cloud'&&deps.appUrl==='https://www.barberplusplus.com';
+ // A wrong app or API address is a broken deployment, not a switch-off: it is
+ // refused the same way but has no marker, so Test error reporting sees it.
  if(!test&&!prod)return reply(503,{error:'NOT_CONFIGURED'});
  try{
   const cfg=await deps.configuration();
   if(!cfg||!await equal(secret,cfg.secret||''))return reply(403,{error:'FORBIDDEN'});
-  if(!cfg.enabled||cfg.apiUrl!==deps.apiUrl)return reply(503,{error:'NOT_CONFIGURED'});
+  if(!cfg.enabled)return switchedOff('NOT_CONFIGURED');
+  if(cfg.apiUrl!==deps.apiUrl)return reply(503,{error:'NOT_CONFIGURED'});
   const jobs=await deps.claim();let accepted=0,failed=0;
   for(const job of jobs){
    if(!await deps.validate(job)){await deps.finish(job,410,'');continue;}

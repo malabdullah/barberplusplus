@@ -3,11 +3,12 @@ import "jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts";
 import { createClient } from 'jsr:@supabase/supabase-js@2.89.0';
 import { getAppUrl } from '../_shared/environment.ts';
 import { createAdminPasswordResetHandler } from './handler.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const url = Deno.env.get('SUPABASE_URL') ?? '';
 const anon = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {auth:{persistSession:false,autoRefreshToken:false}});
-Deno.serve(withCloudTestGateway(createAdminPasswordResetHandler({
+Deno.serve(withErrorReporting('admin-password-reset', withCloudTestGateway(createAdminPasswordResetHandler({
   appUrl: getAppUrl(),
   authenticate: async authorization => {
     const client = createClient(url, anon, {global:{headers:{Authorization:authorization}},auth:{persistSession:false,autoRefreshToken:false}});
@@ -37,4 +38,4 @@ Deno.serve(withCloudTestGateway(createAdminPasswordResetHandler({
     const {data,error} = await admin.rpc('finish_admin_password_reset', {p_guard:guardId,p_actor:adminId,p_target:targetId});
     return !error && data === true;
   },
-})));
+}))));

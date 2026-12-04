@@ -7,6 +7,7 @@ import { createCustomerEmailSignup } from './email-signup.ts';
 import { customerIdentity, sessionId } from '../_shared/customer-session.ts';
 import { passwordCapableRoles } from './password.ts';
 import { registrationUser } from './registration.ts';
+import { withErrorReporting } from '../_shared/error-reporting.ts';
 const url=Deno.env.get('SUPABASE_URL') || '';
 const environment=Deno.env.get('APP_ENV') || '';
 const appUrl=Deno.env.get('APP_URL') || '';
@@ -15,7 +16,7 @@ const useAuthMail=environment==='production' || environment==='cloud-test';
 const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',{auth:{persistSession:false,autoRefreshToken:false}});
 const emailClient=createClient(url,Deno.env.get('SUPABASE_ANON_KEY') || '',{auth:{persistSession:false,autoRefreshToken:false,flowType:'implicit'}});
 const deliverEmail=createCustomerEmailDelivery(emailClient.auth,appUrl,environment);
-Deno.serve(createCustomerAuthHandler({
+Deno.serve(withErrorReporting('customer-auth', createCustomerAuthHandler({
   environment,appUrl,publicUrl:Deno.env.get('CUSTOMER_PUBLIC_API_URL') || Deno.env.get('CUSTOMER_BOOKING_TEST_API_URL') || '',secret:Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',
   productionEnabled:Deno.env.get('CUSTOMER_ACCOUNTS_ENABLED')==='true',
   androidEnabled:Deno.env.get('ANDROID_CUSTOMER_ENABLED')==='true',
@@ -240,4 +241,4 @@ Deno.serve(createCustomerAuthHandler({
     return {...identity,name:typeof name==='string' ? name.slice(0,120) : ''};
   },
   resetPassword:async(id,password,guardId)=>{const {data,error}=await admin.auth.admin.getUserById(id);if(error || !['customer','manager','barber'].includes(data.user.app_metadata.role))throw Error('ACCOUNT_UNAVAILABLE');const result=await admin.auth.admin.updateUserById(id,{password,app_metadata:{barber_password_operation:guardId}});if(result.error)throw Error('UNAVAILABLE');},
-}));
+})));

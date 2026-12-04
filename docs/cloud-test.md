@@ -118,6 +118,8 @@ HttpOnly cookie allows staff bearer tokens to coexist with that gate. Password
 rotation invalidates the gate cookie. Responses use no-store caching, noindex
 headers and a CSP restricted to the test backend. The free Worker request quota
 therefore includes website asset requests as well as gateway requests.
+Optional Test-only error reports reach Sentry through the gated
+`/test-monitoring` relay; see [error reporting](error-reporting.md).
 
 Application migrations are replayed with their original versions. The separate
 `ops/cloud-test/migrations/` files create the private mailbox and restrict legacy

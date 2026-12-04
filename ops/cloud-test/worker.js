@@ -20,6 +20,204 @@ async function equal(a, b) {
   return difference === 0;
 }
 
+// Test-only error reports from the website. The browser sends them here, behind
+// the Test gate, and this relay forwards them only to the configured Sentry
+// project, so visitors' addresses never reach Sentry and nobody can use the
+// gateway to send anything else.
+const SENTRY_DSN = /^https:\/\/([0-9a-f]{32})@(o\d+\.ingest(?:\.[a-z]{2})?\.sentry\.io)\/(\d+)$/;
+const MAX_REPORT_BYTES = 256 * 1024;
+async function readLimited(request) {
+  if (Number(request.headers.get('content-length') || 0) > MAX_REPORT_BYTES) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_REPORT_BYTES) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
+  return body;
+}
+// The relay never forwards what the browser sent. It reads one error event and
+// builds a fresh envelope from an explicit list of diagnostic fields. Everything
+// else is dropped: attachments, sessions, replays, client reports, user, tags,
+// extra, contexts, breadcrumbs, request headers and data, stack-frame variables
+// and source lines, SDK integrations and the browser's envelope metadata. Text
+// fields are scrubbed again here and cut to a fixed length.
+const EVENT_ID = /^[0-9a-f]{32}$/;
+const SAFE_LABEL = /^[\w.:-]{1,50}$/;
+const label = (value) => typeof value === 'string' && SAFE_LABEL.test(value);
+// Only the forms our build and the Sentry browser SDK produce are forwarded.
+const RELEASE = /^[0-9a-f]{7,40}$/;
+const SDK_NAME = /^sentry\.javascript\.[a-z-]{1,40}$/;
+const SDK_VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-z0-9.]{1,20})?$/;
+const matches = (pattern, value) => typeof value === 'string' && pattern.test(value);
+const limitText = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+// A compact second pass of the browser scrubber (src/utils/errorReportScrubber.js),
+// kept here so the Worker stays one self-contained module.
+const RELAY_TEXT_RULES = [
+  [/\beyJ[\w-]{4,2000}\.[\w-]{4,2000}\.[\w-]{4,2000}/g, '[token]'],
+  [/\b(Bearer|Basic)\s{1,5}[\w.~+/=-]{8,2000}/gi, '$1 [token]'],
+  [/\bsb_(publishable|secret)_[\w-]{1,200}/g, '[key]'],
+  [/((?:[a-z]{1,20}_){0,3}(?:pass(?:word)?|token|secret|key|code|otp|apikey|jwt)\s{0,3}[=:]\s{0,3})[^\s&,;"']{1,2000}/gi, '$1[redacted]'],
+  [/(https?:\/\/[^\s?#"'<>]{1,2000})[?#][^\s"'<>]{0,4000}/gi, '$1'],
+  [/(^|[\s"'(=])(\/[^\s?#"'<>]{0,2000})[?#][^\s"'<>]{0,4000}/g, '$1$2'],
+  [/[\w.+-]{1,64}@[\w-]{1,253}(?:\.[\w-]{1,63}){1,10}/g, '[email]'],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]'],
+  [/\b[0-9a-f]{32,4000}\b/gi, '[secret]'],
+  [/\b[A-Za-z0-9+/_-]{40,4000}={0,2}/g, '[secret]'],
+  [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]'],
+  [/(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/gi, (match) => (match.includes('::') || match.split(':').length === 8 ? '[ip]' : match)],
+  [/(?<![0-9٠-٩۰-۹\w])[0-9٠-٩۰-۹](?:[\s.()-]{0,2}[0-9٠-٩۰-۹]){6,18}(?![0-9٠-٩۰-۹])/g, '[number]'],
+];
+const scrubRelayText = (value, max) => {
+  let text = limitText(value, 4000);
+  const dates = [];
+  text = text.replace(/\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g, (date) => { dates.push(date); return `${dates.length - 1}`; });
+  for (const [pattern, replacement] of RELAY_TEXT_RULES) text = text.replace(pattern, replacement);
+  return text.replace(/(\d+)/g, (_, index) => dates[Number(index)]).slice(0, max);
+};
+// Page and script addresses keep only their path: no origin, query or fragment.
+// Only web addresses and plain paths are accepted; data:, blob: and other
+// schemes (which can hold inline content) and labels like <anonymous> are not.
+const pathOnly = (value) => {
+  if (typeof value !== 'string' || !value) return '';
+  const text = value.slice(0, 2000);
+  if (!/^(?:https?:\/\/|\/(?!\/))/i.test(text)) return '';
+  let path;
+  try { path = new URL(text, 'https://relay.invalid').pathname; } catch { return ''; }
+  return scrubRelayText(path, 500);
+};
+const whole = (value) => (Number.isInteger(value) && value >= 0 && value < 1e7 ? value : undefined);
+
+function relayFrame(frame) {
+  if (!frame || typeof frame !== 'object') return null;
+  return {
+    filename: pathOnly(frame.filename || frame.abs_path) || '<unknown>',
+    function: scrubRelayText(frame.function, 200) || '<anonymous>',
+    lineno: whole(frame.lineno),
+    colno: whole(frame.colno),
+    in_app: frame.in_app === true,
+  };
+}
+
+function relayException(exception) {
+  if (!exception || typeof exception !== 'object') return null;
+  const frames = Array.isArray(exception.stacktrace?.frames) ? exception.stacktrace.frames.slice(-100).map(relayFrame).filter(Boolean) : [];
+  const mechanism = exception.mechanism && typeof exception.mechanism === 'object' ? {
+    type: label(exception.mechanism.type) ? exception.mechanism.type.slice(0, 50) : 'generic',
+    handled: exception.mechanism.handled === true,
+  } : undefined;
+  return {
+    type: scrubRelayText(exception.type, 200) || 'Error',
+    value: scrubRelayText(exception.value, 2000),
+    ...(mechanism ? {mechanism} : {}),
+    ...(frames.length ? {stacktrace: {frames}} : {}),
+  };
+}
+
+// Returns the event to forward, or null when the report is not a supported error event.
+function relayEvent(event, eventId) {
+  if (!event || typeof event !== 'object' || Array.isArray(event)) return null;
+  const level = event.level === undefined ? 'error' : event.level;
+  if (!['error', 'fatal'].includes(level) || (event.type !== undefined && event.type !== 'event')) return null;
+  const values = Array.isArray(event.exception?.values) ? event.exception.values.slice(-10).map(relayException).filter(Boolean) : [];
+  if (!values.length) return null;
+  const timestamp = Number.isFinite(event.timestamp) ? event.timestamp : Date.now() / 1000;
+  const sdk = event.sdk && matches(SDK_NAME, event.sdk.name) && matches(SDK_VERSION, event.sdk.version)
+    ? {name:event.sdk.name, version:event.sdk.version} : undefined;
+  const page = pathOnly(event.request?.url);
+  return {
+    event_id:eventId,
+    timestamp,
+    platform:'javascript',
+    level,
+    environment:'test',
+    ...(matches(RELEASE, event.release) ? {release:event.release} : {}),
+    ...(sdk ? {sdk} : {}),
+    ...(page ? {request:{url:page}} : {}),
+    exception:{values},
+  };
+}
+
+// Splits a Sentry envelope into its header and items. An item header may give a
+// byte length (used for attachments, which may contain new lines).
+function parseEnvelope(body) {
+  const decoder = new TextDecoder();
+  const line = (start) => {
+    const end = body.indexOf(10, start);
+    return {text:decoder.decode(body.subarray(start, end === -1 ? body.length : end)), next:end === -1 ? body.length : end + 1};
+  };
+  const first = line(0);
+  const header = JSON.parse(first.text);
+  const items = [];
+  let offset = first.next;
+  while (offset < body.length && items.length < 20) {
+    const head = line(offset);
+    if (!head.text.trim()) { offset = head.next; continue; }
+    const itemHeader = JSON.parse(head.text);
+    let payload;
+    if (Number.isInteger(itemHeader?.length) && itemHeader.length >= 0) {
+      payload = body.subarray(head.next, head.next + itemHeader.length);
+      offset = head.next + itemHeader.length;
+      // The new line after a sized item is optional.
+      if (body[offset] === 10) offset += 1;
+    } else {
+      const content = line(head.next);
+      payload = body.subarray(head.next, content.next);
+      offset = content.next;
+    }
+    items.push({type:itemHeader?.type, payload});
+  }
+  return {header, items};
+}
+
+async function relayErrorReport(request, env) {
+  const dsn = (env.SENTRY_DSN_WEB || '').trim();
+  const target = SENTRY_DSN.exec(dsn);
+  if (!target || request.method !== 'POST') return new Response('Not found', {status:404});
+  let body;
+  try { body = await readLimited(request); } catch { return new Response('Bad report', {status:400}); }
+  if (!body) return new Response('Too large', {status:413});
+  if (!body.length) return new Response('Bad report', {status:400});
+  let envelope;
+  try { envelope = parseEnvelope(body); } catch { return new Response('Bad report', {status:400}); }
+  if (envelope.header?.dsn !== dsn) return new Response('Unknown project', {status:403});
+  const eventId = String(envelope.header.event_id || '');
+  const events = envelope.items.filter((item) => item.type === 'event');
+  let event = null;
+  if (EVENT_ID.test(eventId) && events.length === 1) {
+    try { event = relayEvent(JSON.parse(new TextDecoder().decode(events[0].payload)), eventId); } catch { event = null; }
+  }
+  // Anything that is not one supported error event is accepted and dropped, so
+  // the browser does not retry it, and nothing is sent to Sentry.
+  if (!event) return new Response(null, {status:202});
+  const outbound = [
+    JSON.stringify({event_id:eventId, sent_at:new Date().toISOString(), dsn}),
+    JSON.stringify({type:'event'}),
+    JSON.stringify(event),
+  ].join('\n');
+  const [, , host, project] = target;
+  const upstream = await fetch(`https://${host}/api/${project}/envelope/`, {
+    method:'POST', body:outbound, headers:{'Content-Type':'application/x-sentry-envelope'}, signal:AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (!upstream) return new Response(null, {status:502});
+  upstream.body?.cancel().catch(() => {});
+  // Pass Sentry's rate limits back so the browser SDK backs off.
+  const headers = new Headers();
+  for (const name of ['x-sentry-rate-limits', 'retry-after']) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(null, {status:upstream.status, headers});
+}
+
 export default {
   async fetch(request, env) {
     if (!env.TEST_ACCESS_PASSWORD || !env.CLOUD_TEST_ACCESS_KEY) return new Response('Test setup is incomplete.', {status:503});
@@ -83,6 +281,9 @@ export default {
         method:request.method,headers,body:['GET','HEAD'].includes(request.method) ? undefined : request.body,
         redirect:'manual',signal:AbortSignal.timeout(25000),
       });
+    } else if (url.pathname === '/test-monitoring') {
+      if (request.headers.get('origin') && request.headers.get('origin') !== env.APP_URL) return new Response('Forbidden', {status:403});
+      response = await relayErrorReport(request, env);
     } else if (url.pathname === '/robots.txt') {
       response = new Response('User-agent: *\nDisallow: /\n');
     } else {

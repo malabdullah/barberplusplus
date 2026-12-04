@@ -2688,6 +2688,7 @@
         "npm:@firebase/app@0.16.5",
         "npm:@firebase/auth@1.13.9",
         "npm:@playwright/test@1.62.1",
+        "npm:@sentry/browser@11.23.0",
         "npm:@supabase/supabase-js@^2.89.0",
         "npm:@testing-library/jest-dom@6.8.0",
         "npm:@testing-library/react@16.3.0",

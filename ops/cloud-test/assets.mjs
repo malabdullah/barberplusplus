@@ -16,6 +16,9 @@ if (operation === 'manifest') {
   const pause = process.env.PAYMENTS_PAUSED;
   if (pause) runtime.payments = pause === 'customer' ? {customerPaused:true}
     : pause === 'subscriptions' ? {subscriptionsPaused:true} : {paused:true};
+  // Optional Test-only error reporting. The address comes from the deploy
+  // environment, never from Git; the Worker relays reports to that project only.
+  if (process.env.SENTRY_DSN_WEB) runtime.sentryDsn = process.env.SENTRY_DSN_WEB.trim();
   await fs.writeFile('dist/runtime-config.js', `window.__BARBER_CONFIG__ = Object.freeze(${JSON.stringify(runtime)});\n`);
   const manifest = {};
   for (const file of await fs.readdir('dist', {recursive:true})) {

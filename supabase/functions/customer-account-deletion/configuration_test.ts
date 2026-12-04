@@ -53,3 +53,17 @@ Deno.test('cleanup-only mode retains receipt status/retry while refusing every n
   for (const action of ['preview','start','resend','verify','password','confirm']) equal((await request(action)).status, 503);
   equal(identities, 0); equal((await request('status')).status, 202); equal((await request('retry')).status, 202); equal(work, 1);
 });
+Deno.test('a wrong hosted Test address is refused like disabled but without the switched-off marker', async () => {
+  const input = { environment: 'cloud-test', appUrl: TEST_APP, publicUrl: TEST_API, backendUrl: TEST_API };
+  for (const patch of [{ appUrl: PRODUCTION_APP }, { publicUrl: PRODUCTION_API }, { backendUrl: PRODUCTION_API }]) {
+    let reads = 0; const config = deletionConfiguration({ ...input, ...patch });
+    assert(!config.enabled && config.misconfigured === true);
+    const response = await withDeletionActivation(config, async () => { reads++; return null; }, async () => new Response())(new Request(TEST_APP));
+    equal(response.status, 503); equal(await response.json(), { error: 'NOT_ENABLED' }); equal(response.headers.get('x-barber-switched-off'), null); equal(reads, 0);
+  }
+  for (const config of [deletionConfiguration(production), deletionConfiguration({ ...production, environment: 'development' })]) {
+    assert(!config.misconfigured);
+    const response = await withDeletionActivation(config, async () => null, async () => new Response())(new Request(PRODUCTION_APP));
+    equal(response.status, 503); equal(response.headers.get('x-barber-switched-off'), '1');
+  }
+});

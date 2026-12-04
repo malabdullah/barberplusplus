@@ -171,3 +171,189 @@ test('native wallet marker is forwarded only to its gated functions', async () =
     assert.deepEqual(passed,[['1',null],[null,'1'],['1',null],[null,'1'],[null,null]]);
   } finally { globalThis.fetch=original; }
 });
+
+const sentryDsn = 'https://0123456789abcdef0123456789abcdef@o123.ingest.de.sentry.io/456';
+const eventId = 'a'.repeat(32);
+// What the browser SDK sends for an uncaught error, with every kind of extra
+// data the relay must drop.
+const browserEvent = (overrides = {}) => ({
+  event_id:eventId, timestamp:1764763200.5, platform:'javascript', level:'error', environment:'production',
+  release:'f28e27ff61a19227cb97f82e0143d38fc75b4c9b', server_name:'laptop-of-ali',
+  sdk:{name:'sentry.javascript.browser', version:'11.23.0', integrations:['GlobalHandlers'], packages:[{name:'npm:@sentry/browser'}]},
+  exception:{values:[{
+    type:'TypeError',
+    value:'Cannot read booking for ali@example.com phone 99887766 at /book?payment=return&token=abc',
+    mechanism:{type:'onerror', handled:false, data:{secret:'mechanism-data'}},
+    stacktrace:{frames:[{
+      filename:'https://test.example.com/assets/index-abc.js?v=1#frag', abs_path:'https://test.example.com/assets/index-abc.js?v=1',
+      function:'loadBooking', lineno:12, colno:34, in_app:true, vars:{password:'frame-var-secret'},
+      context_line:'const pin = "4242";', pre_context:['pre-context-secret'], post_context:['post-context-secret'], module_metadata:{owner:'module-secret'},
+    }]},
+  }]},
+  request:{url:'https://test.example.com/book?payment=return&invoice=INV-77#x', headers:{'User-Agent':'UA-secret', Cookie:'barber_test_access=cookie-secret'}, cookies:'cookie-secret', query_string:'invoice=INV-77', data:{phone:'99887766'}},
+  user:{id:'user-secret', email:'ali@example.com', ip_address:'{{auto}}'},
+  tags:{shop:'tag-secret'}, extra:{note:'extra-secret'}, contexts:{customer:{name:'context-secret'}, browser:{name:'Chrome'}},
+  breadcrumbs:[{category:'fetch', data:{url:'/api?x=breadcrumb-secret'}}],
+  fingerprint:['fingerprint-secret'], debug_meta:{images:[{debug_id:'debug-secret'}]}, modules:{'module-secret':'1'},
+  ...overrides,
+});
+const envelope = (items, header = {}) => [
+  JSON.stringify({dsn:sentryDsn, event_id:eventId, sent_at:'2026-12-03T10:00:00Z', sdk:{name:'header-sdk-secret'}, trace:{trace_id:'trace-secret', public_key:'0123456789abcdef0123456789abcdef'}, ...header}),
+  ...items,
+].join('\n');
+const eventItem = (event = browserEvent()) => `{"type":"event"}\n${JSON.stringify(event)}`;
+const LEAKS = ['ali@example.com', '99887766', 'token=abc', 'payment=return', 'INV-77', 'laptop-of-ali', 'mechanism-data', 'frame-var-secret',
+  '4242', 'pre-context-secret', 'post-context-secret', 'module-secret', 'UA-secret', 'cookie-secret', 'user-secret', 'tag-secret', 'extra-secret',
+  'context-secret', 'Chrome', 'breadcrumb-secret', 'fingerprint-secret', 'debug-secret', 'header-sdk-secret', 'trace-secret', 'test.example.com',
+  'v=1', 'frag', 'integrations', 'npm:@sentry', 'attachment-secret', 'session-secret', 'client-report-secret', 'production'];
+
+function captureSentry(status = 200) {
+  const sent = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    sent.push({url, headers:new Headers(options.headers), body:typeof options.body === 'string' ? options.body : new TextDecoder().decode(options.body)});
+    return new Response('{}', {status});
+  };
+  return {sent, restore:() => { globalThis.fetch = original; }};
+}
+
+test('website error reports relay only to the configured Sentry project, behind the Test gate', async () => {
+  const dsn = sentryDsn;
+  const report = (headerDsn, extra = '') => envelope([eventItem()], {dsn:headerDsn}) + extra;
+  const authorization = login().headers.get('authorization');
+  const post = (body, headers = {}) => new Request(`${origin}/test-monitoring`,{method:'POST',body,headers:{authorization,...headers}});
+  const capture = captureSentry();
+  const {sent} = capture;
+  try {
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body:report(dsn)}),{...env,SENTRY_DSN_WEB:dsn})).status,401);
+    assert.equal((await worker.fetch(post(report(dsn)),env)).status,404);
+    assert.equal((await worker.fetch(post(report(dsn)),{...env,SENTRY_DSN_WEB:'https://example.com/1'})).status,404);
+    const configured = {...env,SENTRY_DSN_WEB:dsn};
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{headers:{authorization}}),configured)).status,404);
+    assert.equal((await worker.fetch(post(report(dsn),{origin:'https://other.example.com'}),configured)).status,403);
+    assert.equal((await worker.fetch(post(report('https://ffffffffffffffffffffffffffffffff@o9.ingest.sentry.io/9')),configured)).status,403);
+    assert.equal((await worker.fetch(post('not json\n{}'),configured)).status,400);
+    assert.equal((await worker.fetch(post(report(dsn,'x'.repeat(300 * 1024))),configured)).status,413);
+    assert.equal(sent.length,0);
+    const response = await worker.fetch(post(report(dsn),{cookie:'barber_test_access=x','x-forwarded-for':'203.0.113.9'}),configured);
+    assert.equal(response.status,200);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].url,'https://o123.ingest.de.sentry.io/api/456/envelope/');
+    assert.deepEqual([...sent[0].headers.keys()],['content-type']);
+    assert.ok(!sent[0].body.includes('203.0.113.9'));
+    // A secret saved with a trailing newline still works.
+    assert.equal((await worker.fetch(post(report(dsn)),{...env,SENTRY_DSN_WEB:`${dsn}\n`})).status,200);
+    // Chunked bodies without a length are cut off at the limit.
+    const big = new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(report(dsn,'x'.repeat(300 * 1024))));controller.close();}});
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body:big,duplex:'half',headers:{authorization}}),configured)).status,413);
+  } finally { capture.restore(); }
+  // Sentry's rate limit is passed back so the browser backs off.
+  const original = globalThis.fetch;
+  try {
+    const configured = {...env,SENTRY_DSN_WEB:dsn};
+    globalThis.fetch = async () => new Response(null,{status:429,headers:{'Retry-After':'60','X-Sentry-Rate-Limits':'60:error:organization'}});
+    const limited = await worker.fetch(post(report(dsn)),configured);
+    assert.equal(limited.status,429);
+    assert.equal(limited.headers.get('retry-after'),'60');
+    assert.equal(limited.headers.get('x-sentry-rate-limits'),'60:error:organization');
+    globalThis.fetch = async () => { throw new Error('down'); };
+    assert.equal((await worker.fetch(post(report(dsn)),configured)).status,502);
+  } finally { globalThis.fetch = original; }
+});
+
+test('the relay forwards a fresh envelope with only permitted diagnostic fields', async () => {
+  const authorization = login().headers.get('authorization');
+  const configured = {...env,SENTRY_DSN_WEB:sentryDsn};
+  const body = envelope([
+    eventItem(),
+    // Attachments carry their own byte length and may contain new lines.
+    `{"type":"attachment","length":28,"filename":"a.txt"}\nattachment-secret\nline two!!`,
+    `{"type":"session"}\n{"sid":"session-secret"}`,
+    `{"type":"client_report"}\n{"discarded_events":"client-report-secret"}`,
+  ]);
+  const capture = captureSentry();
+  try {
+    const response = await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body,headers:{authorization}}),configured);
+    assert.equal(response.status,200);
+    assert.equal(capture.sent.length,1);
+    const outbound = capture.sent[0].body;
+    for (const leak of LEAKS) assert.ok(!outbound.includes(leak), `outbound report must not contain ${leak}`);
+    const lines = outbound.split('\n');
+    assert.equal(lines.length,3);
+    const header = JSON.parse(lines[0]);
+    assert.deepEqual(Object.keys(header).sort(),['dsn','event_id','sent_at']);
+    assert.equal(header.dsn,sentryDsn);
+    assert.equal(header.event_id,eventId);
+    assert.deepEqual(JSON.parse(lines[1]),{type:'event'});
+    const event = JSON.parse(lines[2]);
+    assert.deepEqual(Object.keys(event).sort(),['environment','event_id','exception','level','platform','release','request','sdk','timestamp']);
+    assert.equal(event.environment,'test');
+    assert.equal(event.release,'f28e27ff61a19227cb97f82e0143d38fc75b4c9b');
+    assert.deepEqual(event.sdk,{name:'sentry.javascript.browser',version:'11.23.0'});
+    assert.deepEqual(event.request,{url:'/book'});
+    const [exception] = event.exception.values;
+    assert.equal(exception.type,'TypeError');
+    assert.equal(exception.value,'Cannot read booking for [email] phone [number] at /book');
+    assert.deepEqual(exception.mechanism,{type:'onerror',handled:false});
+    assert.deepEqual(exception.stacktrace.frames,[{filename:'/assets/index-abc.js',function:'loadBooking',lineno:12,colno:34,in_app:true}]);
+  } finally { capture.restore(); }
+});
+
+test('the relay drops anything that is not one supported error event', async () => {
+  const authorization = login().headers.get('authorization');
+  const configured = {...env,SENTRY_DSN_WEB:sentryDsn};
+  const unsupported = [
+    envelope([eventItem({exception:undefined, message:'just a message'})]),
+    envelope([eventItem(browserEvent({level:'info'}))]),
+    envelope([eventItem(browserEvent({type:'transaction'}))]),
+    envelope([`{"type":"transaction"}\n${JSON.stringify(browserEvent())}`]),
+    envelope([`{"type":"session"}\n{"sid":"session-secret"}`]),
+    envelope([`{"type":"client_report"}\n{"discarded_events":[]}`]),
+    envelope([eventItem(), eventItem()]),
+    envelope([eventItem()], {event_id:'not-an-id'}),
+    envelope([`{"type":"event"}\nnot json`]),
+    envelope([`{"type":"event"}\n[1,2]`]),
+  ];
+  const capture = captureSentry();
+  try {
+    for (const body of unsupported) {
+      const response = await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body,headers:{authorization}}),configured);
+      assert.equal(response.status,202,body.slice(0,120));
+    }
+    assert.equal(capture.sent.length,0);
+  } finally { capture.restore(); }
+});
+
+test('the relay handles envelope variants and refuses unsafe labels and file names', async () => {
+  const authorization = login().headers.get('authorization');
+  const configured = {...env,SENTRY_DSN_WEB:sentryDsn};
+  const post = (body) => worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',body,headers:{authorization}}),configured);
+  const capture = captureSentry();
+  try {
+    // Windows line endings and a sized event item without a trailing new line.
+    assert.equal((await post(envelope([eventItem()]).replaceAll('\n','\r\n'))).status,200);
+    const payload = JSON.stringify(browserEvent());
+    assert.equal((await post(envelope([`{"type":"event","length":${new TextEncoder().encode(payload).length}}\n${payload}`]))).status,200);
+    assert.equal(capture.sent.length,2);
+    // Unsafe release and SDK labels, and file names that are not web addresses or paths.
+    const event = browserEvent({release:'ali@example.com', sdk:{name:'99887766', version:'1'}});
+    event.exception.values[0].stacktrace.frames = [
+      {filename:'data:text/javascript,const name="Ahmed Ali";', function:'a', lineno:1, colno:1},
+      {filename:'blob:https://test.example.com/1234', function:'b', lineno:1, colno:1},
+      {filename:'<anonymous>', function:'c', lineno:1, colno:1},
+      {filename:'//evil.example/x.js', function:'d', lineno:1, colno:1},
+    ];
+    assert.equal((await post(envelope([eventItem(event)]))).status,200);
+    const outbound = capture.sent[2].body;
+    for (const leak of ['ali@example.com', '99887766', 'Ahmed', 'test.example.com', 'evil.example', 'anonymous%3E']) assert.ok(!outbound.includes(leak), leak);
+    const forwarded = JSON.parse(outbound.split('\n')[2]);
+    assert.equal(forwarded.release,undefined);
+    assert.equal(forwarded.sdk,undefined);
+    assert.deepEqual(forwarded.exception.values[0].stacktrace.frames.map((frame) => frame.filename),['<unknown>','<unknown>','<unknown>','<unknown>']);
+    // An empty body is a bad report; more than 20 items stops reading and the event is still found.
+    assert.equal((await worker.fetch(new Request(`${origin}/test-monitoring`,{method:'POST',headers:{authorization}}),configured)).status,400);
+    const many = envelope([eventItem(), ...Array.from({length:30}, () => `{"type":"client_report"}\n{}`)]);
+    assert.equal((await post(many)).status,200);
+    assert.equal(capture.sent.length,4);
+  } finally { capture.restore(); }
+});

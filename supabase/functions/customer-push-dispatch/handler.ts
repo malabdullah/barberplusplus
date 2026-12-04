@@ -1,6 +1,7 @@
 import { nativePushRuntime } from '../_shared/native-push-runtime.ts';
 import { type APNsConfiguration, type APNsCredential, apnsTokenSelector, hasAPNsCredential } from '../_shared/apns-credentials.ts';
 import { type PushJob } from './apns.ts';
+import { switchedOff } from '../_shared/switched-off.ts';
 type Result = { status: number; reason: string; apnsId: string };
 type Configuration = APNsConfiguration & { dispatchSecret: string; enabled: boolean };
 type Dependencies = {
@@ -18,6 +19,7 @@ export function createBookingPushDispatcher(deps: Dependencies) {
     let stage = 'configuration';
     const reply = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
     if (request.method !== 'POST' || !/^[0-9a-f]{64}$/.test(request.headers.get('x-push-secret') || '')) return reply(403, { error: 'FORBIDDEN' });
+    // A wrong app or API address is a broken deployment, not a switch-off: no marker.
     if (!runtime) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
     try {
       const config = await deps.configuration();
@@ -30,9 +32,10 @@ export function createBookingPushDispatcher(deps: Dependencies) {
       let difference = 0;
       for (let index = 0; index < a.length; index++) difference |= a[index] ^ b[index];
       if (difference) return reply(403, { error: 'FORBIDDEN' });
+      if (!config.enabled) return switchedOff('PUSH_NOT_CONFIGURED');
       if (config.apiUrl !== runtime.apiUrl || config.topic !== runtime.topic || !Array.isArray(config.environments) ||
         !config.environments.length || config.environments.some(value => !runtime.environments.includes(value)) ||
-        !config.enabled || !hasAPNsCredential(config)) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
+        !hasAPNsCredential(config)) return reply(503, { error: 'PUSH_NOT_CONFIGURED' });
       const token = apnsTokenSelector(config, deps.providerToken);
       stage = 'claim';
       const jobs = await deps.claim();

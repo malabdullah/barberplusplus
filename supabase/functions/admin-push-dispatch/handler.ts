@@ -3,6 +3,7 @@ import { type APNsConfiguration, type APNsCredential, apnsTokenSelector, hasAPNs
 import { type AnnouncementJob, announcementPayload } from './delivery.ts';
 import { androidAnnouncementPayload } from './android.ts';
 import { type Credential, LIVE_TARGET, validCredential } from '../customer-android-push-dispatch/fcm.ts';
+import { switchedOff } from '../_shared/switched-off.ts';
 type Configuration = APNsConfiguration & {
   announcementEnabled: boolean;
   deliveryMode: string;
@@ -69,8 +70,10 @@ export function createAnnouncementDispatcher(deps: Dependencies) {
       if (diff || !config.dispatchSecret) {
         return reply(403, { error: 'FORBIDDEN' });
       }
+      // A wrong app or API address is a broken deployment, not a switch-off: no marker.
+      if (!runtime) return reply(503, { error: 'DELIVERY_DISABLED' });
+      if (!config.announcementEnabled) return switchedOff('DELIVERY_DISABLED');
       if (
-        !runtime || !config.announcementEnabled ||
         config.announcementApiUrl !== runtime.apiUrl ||
         config.apiUrl !== runtime.apiUrl || config.topic !== runtime.topic ||
         !Array.isArray(config.environments) || !config.environments.length ||
