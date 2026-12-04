@@ -17,4 +17,7 @@ export function migrateAccountSession(storage, key) {
   } catch { /* Unavailable or malformed browser storage must not prevent login. */ }
 }
 export const customerCapable = role => ['customer', 'manager', 'barber'].includes(role);
+// Stored `admin` (Super Admin) and `agent` (Admin) are work-only: the server never
+// accepts them as a customer identity. Any other or missing role is not work-only.
+export const workOnlyRole = role => ['admin', 'agent'].includes(role);
 export const workDestination = role => ({ manager: '/dashboard', barber: '/barber' })[role];

@@ -2455,7 +2455,9 @@
     "next": "Next",
     "page": "Page {{number}}",
     "changeRange": "Change date or range",
-    "serviceFit": "Choose services that fit the available time in your range."
+    "serviceFit": "Choose services that fit the available time in your range.",
+    "workAccount": "You're signed in with a work account, which can't hold customer bookings. You can still book as a guest with your email, or sign in with a customer account.",
+    "useCustomerAccount": "Use a customer account"
   },
   "autoConfirmation": {
     "preferences": "Booking preferences",

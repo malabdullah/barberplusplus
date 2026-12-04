@@ -55,7 +55,7 @@ function favouritesFirst(options, favourites, kind) {
 
 export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetadata = [], onEditProvider, onClearSelection, paidReceipt }) {
   const { t, i18n } = useTranslation();
-  const { customer, refresh, updateProfile, loading: accountPending, error: accountError } = useCustomerAuth();
+  const { customer, refresh, updateProfile, loading: accountPending, error: accountError, workOnly } = useCustomerAuth();
   const accountLoading = accountPending || accountError;
   const { items: favourites } = useCustomerFavourites();
   const location = useLocation();
@@ -639,7 +639,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <BookingSection feedback={panel === 'details' && !catalogError && !inlinePhoneError ? bookingError : null} id="choose-details" title={tr('guided.details')} summary={time ? customer?.name || (details.name && details.email ? `${details.name} · ${details.email}` : '') : ''} open={panel === 'details' && Boolean(time)} onEdit={() => openPanel('details')} editLabel={tr('edit')} disabled={busy || !appointmentReady}>
               {time && date && <>
                 {!customer && !accountLoading && <section className="cb-account-choice" aria-labelledby="booking-account-choice-title">
-                  <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p>{tr('accountChoice.hint')}</p>
+                  <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p data-work-account={(workOnly && !needsOnlineAccount) || undefined}>{workOnly && !needsOnlineAccount ? t('bookingFinder.workAccount') : tr('accountChoice.hint')}</p>
                   <div className="cb-account-choice-actions"><Link className="cb-primary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={rememberBookingReturn}>{t('customerAuth.signIn')}</Link>{!needsOnlineAccount && <button className="cb-secondary" type="button" onClick={() => { setGuest(true); setTimeout(() => formRef.current?.querySelector('input')?.focus(), 0); }} aria-pressed={guest}>{tr('accountChoice.guest')}</button>}</div>
                   {needsOnlineAccount ? <p className="cb-helper">{t('shopPayment.signInForApproval')}</p> : guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
                 </section>}

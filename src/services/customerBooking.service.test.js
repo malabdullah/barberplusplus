@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { functionFetch } from '../lib/functionFetch';
 import { customerBookingService } from './customerBooking.service';
+import { customerBookingToken } from './customerAuth.service';
 import { searchBranches } from '../utils/customerBooking';
 
 vi.mock('../lib/runtimeConfig', () => ({ appConfig: { supabaseUrl: 'https://example.test', supabasePublishableKey: 'public-test-key' }, customerFeaturesEnabled: true }));
 vi.mock('../lib/functionFetch', () => ({ functionFetch: vi.fn() }));
-vi.mock('./customerAuth.service', () => ({ customerToken: vi.fn() }));
+vi.mock('./customerAuth.service', () => ({ customerBookingToken: vi.fn() }));
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -62,4 +63,17 @@ it('keeps the canonical Arabic area and the city-name fallback for unmapped shop
 it('keeps the native-compatible shop-access error while showing specific website wording', async () => {
   functionFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' }) });
   await expect(customerBookingService.getCatalog()).rejects.toThrow('BILLING_BOOKING_UNAVAILABLE');
+});
+
+it.each([['guest or work-only session', '', undefined], ['customer-capable session', 'account-token', 'Bearer account-token']])('discovery from a %s sends the expected credential', async (_label, token, header) => {
+  customerBookingToken.mockResolvedValue(token);
+  functionFetch.mockResolvedValue({ ok: true, json: async () => ({ items: [], kind: 'shop', nextCursor: null }) });
+  await customerBookingService.search({ mode: 'shop', city: 'Sharq' });
+  expect(functionFetch.mock.calls[0][1].headers.Authorization).toBe(header);
+});
+it('surfaces a rejected customer-capable credential instead of retrying as a guest', async () => {
+  customerBookingToken.mockResolvedValue('expired-token');
+  functionFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'VERIFICATION_REQUIRED' }) });
+  await expect(customerBookingService.search({ mode: 'shop' })).rejects.toThrow('VERIFICATION_REQUIRED');
+  expect(functionFetch).toHaveBeenCalledOnce();
 });
