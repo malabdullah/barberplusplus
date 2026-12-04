@@ -183,8 +183,12 @@ export function createBrowserErrorReportHandler(deps: Dependencies) {
 
   return async (request: Request): Promise<Response> => {
     if (!target) return answer(404);
-    const origin = request.headers.get('origin');
-    if (origin && origin !== deps.appUrl) return answer(403);
+    // Strict origin check, before reading anything: the Origin header must be
+    // exactly the Barber++ app origin. A missing, empty, "null" or different
+    // Origin is refused. Browsers set this header themselves, so this keeps
+    // other websites out; a script outside a browser can still supply it, so
+    // the project check below and Sentry's own quota remain the backstop.
+    if (request.headers.get('origin') !== deps.appUrl) return answer(403);
     if (request.method === 'OPTIONS') return answer(204);
     if (request.method !== 'POST') return answer(405);
     let body: Uint8Array | null;

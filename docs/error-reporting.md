@@ -91,7 +91,9 @@ on the Live Supabase address, which the site CSP already allows, with the
 public `apikey` header (the same cross-origin, preflighted call shared booking
 links already make on Live). The Function runs only when `APP_ENV` is `production`
 and `SENTRY_DSN_WEB` and `APP_URL` are valid (otherwise it answers 404),
-refuses browser requests from any other origin, accepts and envelopes
+requires the `Origin` header to be exactly the Barber++ app origin for every
+POST and preflight (a missing, empty, `null` or different `Origin` gets 403
+before anything is read or forwarded), accepts and envelopes
 for that project (256 KB at most), rebuilds one error event from the same
 permitted fields as the Test relay with environment `production`, and forwards
 it with no client headers, so Sentry never receives a visitor's IP address or
@@ -99,8 +101,11 @@ cookies. It must be reachable without a user sign-in: `verify_jwt = false` in
 `supabase/config.toml` covers hosted Supabase only; on self-hosted Live the
 separately managed `main` Function and the gateway decide, as they already do for
 shared booking link views. On hosted Test it is deployed but always answers
-404 (Test uses the Worker relay), so its first full check happens on Live. It is public by design; Sentry's spike protection and
-quota limit abuse. It is not wrapped in Function error reporting, so it cannot
+404 (Test uses the Worker relay), so its first full check happens on Live. It is public by design. The origin check keeps other
+websites out because browsers set `Origin` themselves, but a script outside a
+browser can send any `Origin` it likes, so it is not authentication: the
+project check, the size limit, and Sentry's spike protection and quota are the
+backstop against abuse. It is not wrapped in Function error reporting, so it cannot
 report itself in a loop.
 
 A missing or malformed DSN turns reporting off; it never stops the site or a
