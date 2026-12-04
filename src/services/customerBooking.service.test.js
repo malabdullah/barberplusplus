@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { functionFetch } from '../lib/functionFetch';
 import { customerBookingService } from './customerBooking.service';
 import { searchBranches } from '../utils/customerBooking';
+import { customerToken } from './customerAuth.service';
 
 vi.mock('../lib/runtimeConfig', () => ({ appConfig: { supabaseUrl: 'https://example.test', supabasePublishableKey: 'public-test-key' }, customerFeaturesEnabled: true }));
 vi.mock('../lib/functionFetch', () => ({ functionFetch: vi.fn() }));
@@ -62,4 +63,29 @@ it('keeps the canonical Arabic area and the city-name fallback for unmapped shop
 it('keeps the native-compatible shop-access error while showing specific website wording', async () => {
   functionFetch.mockResolvedValue({ ok: false, json: async () => ({ error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' }) });
   await expect(customerBookingService.getCatalog()).rejects.toThrow('BILLING_BOOKING_UNAVAILABLE');
+});
+
+it.each(['discovery-filters', 'discovery-search', 'discovery-selection', 'discovery-entry', 'phone-confirm'])('lets %s fall back to guest for a work-only session', async action => {
+  customerToken.mockResolvedValue('');
+  functionFetch.mockResolvedValue({ ok: true, json: async () => ({ cities: [], items: [] }) });
+  const call = { 'discovery-filters': () => customerBookingService.filters(), 'discovery-search': () => customerBookingService.search({ mode: 'shop' }),
+    'discovery-selection': () => customerBookingService.selection({ barberId: 'b' }).catch(() => {}), 'discovery-entry': () => customerBookingService.entry({ kind: 'shop' }),
+    'phone-confirm': () => customerBookingService.confirmPhone({}) }[action];
+  await call();
+  expect(customerToken).toHaveBeenCalledWith({ workOnlyAsGuest: true });
+  expect(functionFetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
+  expect(JSON.parse(functionFetch.mock.calls[0][1].body).action).toBe(action);
+});
+it('sends a customer-capable token with shop search', async () => {
+  customerToken.mockResolvedValue('customer-token');
+  functionFetch.mockResolvedValue({ ok: true, json: async () => ({ items: [] }) });
+  await customerBookingService.search({ mode: 'shop' });
+  expect(functionFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer customer-token');
+});
+it('keeps account-only actions on the full session token', async () => {
+  customerToken.mockResolvedValue('work-token');
+  functionFetch.mockResolvedValue({ ok: true, json: async () => ({ verification: 'v' }) });
+  await customerBookingService.accountProof();
+  expect(customerToken).toHaveBeenCalledWith();
+  expect(functionFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer work-token');
 });

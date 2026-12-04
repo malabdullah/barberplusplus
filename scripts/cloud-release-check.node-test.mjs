@@ -76,6 +76,20 @@ test('refuses operations that belong to another role', () => {
   ]) assert.equal(decide(method, url, body, scope(role)).allowed, false, `${role} ${method} ${url}`);
 });
 
+test('work-only roles search shops only as guests, without their token', () => {
+  const search = action => JSON.stringify({ action });
+  for (const role of ['agent', 'admin']) for (const aal of ['', 'aal1', 'aal2']) for (const action of ['discovery-filters', 'discovery-search']) {
+    assert.equal(decide('POST', `${TEST_ORIGIN}/test-api/customer-booking`, search(action), scope(role, { aal, bearer: false })).allowed, true, `${role} ${aal} ${action} guest`);
+    const sent = decide('POST', `${TEST_ORIGIN}/test-api/customer-booking`, search(action), scope(role, { aal, bearer: true }));
+    assert.deepEqual([sent.allowed, sent.category], [false, 'work token on shop search'], `${role} ${aal} ${action} with token`);
+  }
+  for (const action of ['discovery-selection', 'discovery-entry', 'book', 'online-start', 'phone-confirm']) {
+    assert.equal(decide('POST', `${TEST_ORIGIN}/test-api/customer-booking`, search(action), scope('agent', { aal: 'aal2', bearer: false })).allowed, false, action);
+  }
+  for (const role of ['barber', 'manager']) assert.equal(decide('POST', `${TEST_ORIGIN}/test-api/customer-booking`, search('discovery-search'), scope(role, { bearer: false })).allowed, false, role);
+  assert.equal(decide('POST', `${api}/functions/v1/customer-booking`, search('discovery-search'), scope('agent', { aal: 'aal2' })).allowed, false);
+});
+
 test('refuses the retired UPayments Function and keeps MyFatoorah reads to managers', () => {
   for (const role of ['public', ...Object.keys(ROLES)]) {
     for (const [url, body] of [

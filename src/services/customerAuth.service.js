@@ -1,5 +1,5 @@
 import { registerWebApple } from './customerApple.service';
-import { customerCapable } from '../lib/accountSession';
+import { customerCapable, workOnlyRole } from '../lib/accountSession';
 import { redirectStaffMfa } from '../lib/staffMfaReturn';
 import { passwordProof, rememberPasswordProof, forgetPasswordProof } from '../lib/customerPasswordProof';
 import { verifyEmailInIsolation } from './signupConfirmation.service';
@@ -8,11 +8,20 @@ import { rememberBookingReturn } from '../utils/customerBookingDraft';
 import { appConfig, customerFeaturesEnabled } from '../lib/runtimeConfig';
 import { functionFetch } from '../lib/functionFetch';
 import { customerSupabase, CUSTOMER_AUTH_STORAGE_KEY } from '../lib/customerSupabase';
-export async function customerToken() {
+export async function customerToken({ workOnlyAsGuest = false } = {}) {
   if (!customerSupabase) return '';
   const { data, error } = await customerSupabase.auth.getSession();
   if (error) throw new Error('AUTH_REQUIRED');
+  // Public browsing for a work-only (Admin) session goes without the token: the
+  // server would reject it as no customer identity. Customer-capable tokens are
+  // always sent, so an expired, revoked or MFA-incomplete one still fails.
+  if (workOnlyAsGuest && workOnlyRole(data.session?.user?.app_metadata?.role)) return '';
   return data.session?.access_token || '';
+}
+export async function workOnlySession() {
+  if (!customerSupabase) return false;
+  const { data, error } = await customerSupabase.auth.getSession();
+  return !error && workOnlyRole(data.session?.user?.app_metadata?.role);
 }
 async function request(action, data = {}, authenticated = false) {
   if (!customerFeaturesEnabled) throw new Error('NOT_AVAILABLE');
@@ -223,5 +232,6 @@ export const customerAuthService = {
     // Auth revokes the session and broadcasts SIGNED_OUT for both modes.
     await clearCustomerSession();
   },
+  workOnlySession,
   subscribe(callback) { return customerSupabase?.auth.onAuthStateChange(callback).data.subscription; },
 };

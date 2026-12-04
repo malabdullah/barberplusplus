@@ -6,7 +6,10 @@ import { functionFetch } from '../lib/functionFetch';
 
 const request = async (action, body = {}) => {
   if (!customerFeaturesEnabled) throw new Error('NOT_AVAILABLE');
-  const token = action.startsWith('discovery-') || action === 'phone-confirm' || action === 'account-proof' || action === 'book' || action === 'online-start' || action === 'online-check' || action === 'online-request-approval' || action === 'online-approval-checkout' || action === 'claim-booking' ? await customerToken() : '';
+  // Shop search and guest phone checks work signed out; a work-only session uses them as a guest.
+  const guestAllowed = action.startsWith('discovery-') || action === 'phone-confirm';
+  const token = guestAllowed ? await customerToken({ workOnlyAsGuest: true })
+    : action === 'account-proof' || action === 'book' || action === 'online-start' || action === 'online-check' || action === 'online-request-approval' || action === 'online-approval-checkout' || action === 'claim-booking' ? await customerToken() : '';
   const response = await functionFetch(`${appConfig.supabaseUrl}/functions/v1/customer-booking`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: appConfig.supabasePublishableKey, ...(token ? { Authorization: `Bearer ${token}` } : {}) },

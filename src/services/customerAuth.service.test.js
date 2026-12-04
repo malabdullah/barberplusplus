@@ -7,7 +7,7 @@ vi.mock('../lib/staffMfaReturn', () => ({ redirectStaffMfa }));
 vi.mock('../lib/runtimeConfig', () => ({ isTest: true, customerFeaturesEnabled: true, appConfig: { appUrl: window.location.origin, supabaseUrl: 'http://127.0.0.1:55321', supabasePublishableKey: 'test-public-key' } }));
 vi.mock('../lib/customerSupabase', () => ({ customerSupabase: { auth }, CUSTOMER_AUTH_STORAGE_KEY: 'barber-customer-auth' }));
 import { rememberPasswordProof } from '../lib/customerPasswordProof';
-import { customerAuthService } from './customerAuth.service';
+import { customerAuthService, customerToken } from './customerAuth.service';
 const request = vi.fn();
 beforeEach(() => {
   vi.resetAllMocks(); sessionStorage.clear(); localStorage.clear(); vi.stubGlobal('fetch', request);
@@ -143,4 +143,26 @@ it('treats a lost credential-write response as uncertain and clears the local id
   await expect(customerAuthService.changePassword({ currentPassword: 'Current12!', password: 'Changed12!', confirmPassword: 'Changed12!' })).rejects.toThrow('PASSWORD_UPDATE_UNCERTAIN');
   expect(request).toHaveBeenCalledTimes(1);
   expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+
+const sessionWithRole = role => ({ data: { session: { access_token: `${role}-token`, user: { app_metadata: role ? { role } : {} } } }, error: null });
+it.each(['admin', 'agent'])('browses as a guest from a work-only %s session', async role => {
+  auth.getSession.mockResolvedValue(sessionWithRole(role));
+  await expect(customerToken({ workOnlyAsGuest: true })).resolves.toBe('');
+  await expect(customerAuthService.workOnlySession()).resolves.toBe(true);
+  // Every other customer action still sends the work-only token, so the server keeps refusing it.
+  await expect(customerToken()).resolves.toBe(`${role}-token`);
+});
+it.each(['customer', 'manager', 'barber', undefined])('always sends a customer-capable or unclassified %s token, even when browsing', async role => {
+  auth.getSession.mockResolvedValue(sessionWithRole(role));
+  await expect(customerToken({ workOnlyAsGuest: true })).resolves.toBe(`${role}-token`);
+  await expect(customerAuthService.workOnlySession()).resolves.toBe(false);
+});
+it('keeps a signed-out visitor and a broken session as they were', async () => {
+  auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+  await expect(customerToken({ workOnlyAsGuest: true })).resolves.toBe('');
+  await expect(customerAuthService.workOnlySession()).resolves.toBe(false);
+  auth.getSession.mockResolvedValue({ data: { session: null }, error: new Error('storage') });
+  await expect(customerToken({ workOnlyAsGuest: true })).rejects.toThrow('AUTH_REQUIRED');
+  await expect(customerAuthService.workOnlySession()).resolves.toBe(false);
 });

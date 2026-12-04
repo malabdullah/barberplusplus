@@ -66,7 +66,7 @@ async function open({ language = 'en', theme = 'light', group, role = 'public' }
   };
   const boundary = createBoundary({
     judge: current => {
-      const verdict = decide(current.method(), current.url(), current.postData() || '', { ...scope, aal: assurance(current.headers().authorization) });
+      const verdict = decide(current.method(), current.url(), current.postData() || '', { ...scope, aal: assurance(current.headers().authorization), bearer: Boolean(current.headers().authorization) });
       // One password attempt only.
       if (verdict.allowed && verdict.category === 'sign-in') scope.signIn = false;
       return verdict;
@@ -177,6 +177,23 @@ async function customerProfileExists() {
   } finally { if (!(await endSession('customer', token)).passed) record('Customer', 'FAIL', 'prerequisite session signed out'); }
 }
 
+// A work-only (Admin) session can still choose a shop: the booking page sends shop
+// search without its token (the policy refuses it otherwise) and shows guest guidance.
+async function guestShopSearch({ page, answered }, check) {
+  answered.clear();
+  await page.goto(`${TEST_ORIGIN}/book`, { waitUntil: 'domcontentloaded' });
+  await page.locator('[data-booking-mode="shop"]').click();
+  const city = page.locator('.cb-city-check-row input[type="checkbox"]').first();
+  check('shop search lists cities', await until(() => city.isVisible()) && await until(() => answered.has('customer-booking:discovery-filters'), 10000));
+  await city.check();
+  await page.locator('.cb-city-selection button[type="submit"]').click();
+  // Cities come from shops that are listed, so a chosen city must show at least one shop.
+  const listed = await until(async () => answered.has('customer-booking:discovery-search') && await page.locator('.bf-result').count() > 0, 15000);
+  const alerts = await page.locator('main .cb-alert:visible, main [role="alert"]:visible').allInnerTexts();
+  check('shop search shows shops as a guest', listed && !alerts.length, alerts.map(text => text.trim().slice(0, 60)).join(' / ') || 'no shop list');
+  check('shop search explains guest booking', await page.locator('[data-work-only-notice]:visible').count() > 0, 'notice missing');
+}
+
 async function roleChecks(role) {
   const account = config.accounts[role];
   const { title: group, login, home, label, pages, foreign, mfa, administrators } = ROLES[role];
@@ -222,6 +239,7 @@ async function roleChecks(role) {
     if (mfa) check('session is two-step verified', assurance(token) === 'aal2');
     for (const target of pages) await load(session, group, target);
     if (label) check('workspace shows the role', await until(async () => (await page.locator('.sidebar-user-role').first().innerText()).trim().toLowerCase() === label.toLowerCase()), 'label missing');
+    if (PLATFORM.includes(role)) await guestShopSearch(session, check);
     const boundary = { control: 200 };
     if (administrators !== undefined) boundary.control = (await api(role, 'POST', '/rest/v1/rpc/admin_manager_statuses', token, {})).status;
     const list = await api(role, 'POST', '/rest/v1/rpc/manage_administrators', token, { p_action: 'list', p_data: { page: 1 } });

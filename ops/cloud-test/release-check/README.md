@@ -42,7 +42,9 @@ a read that cannot create one confirms the reserved profile. Staff accounts are 
 of customer mode for the same reason. Before two-step a platform role may only verify
 and receive the named settings denial; any protected data answered then is a failure.
 Fonts, live updates, activity logs and staff customer mode are refused as expected and
-counted. Add an entry only after reviewing the server operation for that role.
+counted. Admin and Super Admin also open Book, choose a shop, a city and the shop list:
+shop search must go without their work token (it is refused if sent) and the page must
+show the work-account guidance. Add an entry only after reviewing the server operation for that role.
 
 ## Private file
 

@@ -17,6 +17,7 @@ const SCOPES = {
   admin: { tables: [...STAFF_TABLES, 'audit_logs'], rpcs: { ...DENIAL, admin_manager_statuses: null, count_users_by_role: null, get_managers: null }, functions: {} },
 };
 export const PLATFORM = ['agent', 'admin'];
+const PUBLIC_SEARCH = ['discovery-filters', 'discovery-search'];
 const allow = category => ({ allowed: true, category });
 // `expected` refusals are normal app traffic the check deliberately suppresses.
 const refuse = (category, expected = false) => ({ allowed: false, category, expected });
@@ -33,7 +34,7 @@ export function assurance(authorization = '') {
 
 // scope: { role, email, signIn, aal }. `signIn` is true only while the one
 // permitted password attempt for the reserved identity is still unused.
-export function decide(method, address, body = '', { role = 'public', email = '', signIn = false, aal = '' } = {}) {
+export function decide(method, address, body = '', { role = 'public', email = '', signIn = false, aal = '', bearer = false } = {}) {
   let url;
   try { url = new URL(address); } catch { return refuse('invalid address'); }
   if (!has(SCOPES, role)) return refuse('unknown role');
@@ -51,6 +52,8 @@ export function decide(method, address, body = '', { role = 'public', email = ''
     if (name === 'customer-auth' && data.action === 'email-login') return role === 'customer' && reserved(data) ? allow('sign-in') : refuse('sign-in');
     // Customer mode can create a profile for a staff account on first read.
     if (['barber', 'manager'].includes(role) && name === 'customer-auth' && ['profile', 'favourites-list'].includes(data.action)) return refuse('staff customer mode', true);
+    // Work-only roles browse shops as guests: shop search must go without their token.
+    if (platform && name === 'customer-booking' && PUBLIC_SEARCH.includes(data.action)) return bearer ? refuse('work token on shop search') : allow('guest shop search');
     if (beforeTwoStep) return refuse('function before two-step');
     return has(scope.functions, name) && scope.functions[name].includes(data.action) ? allow('function read') : refuse('function action');
   }

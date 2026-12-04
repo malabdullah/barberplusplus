@@ -55,7 +55,7 @@ function favouritesFirst(options, favourites, kind) {
 
 export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetadata = [], onEditProvider, onClearSelection, paidReceipt }) {
   const { t, i18n } = useTranslation();
-  const { customer, refresh, updateProfile, loading: accountPending, error: accountError } = useCustomerAuth();
+  const { customer, workOnly, refresh, updateProfile, loading: accountPending, error: accountError } = useCustomerAuth();
   const accountLoading = accountPending || accountError;
   const { items: favourites } = useCustomerFavourites();
   const location = useLocation();
@@ -598,7 +598,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
             {receipt.accountSaved ? <><p role="status"><CheckCircle2 size={20} aria-hidden="true" />{tr('accountChoice.saved')}</p><Link className="cb-text-button" to="/customer/account">{t('customerAuth.myAccount')}</Link></> : <>
               <h2>{tr('accountChoice.saveTitle')}</h2><p>{tr('accountChoice.saveHint')}</p>
               {claimError && <p className="cb-alert" role="alert">{tr(`accountChoice.${claimError === 'CLAIM_UNAVAILABLE' ? 'claimMismatch' : 'claimFailed'}`)}</p>}
-              {!customer ? <Link className="cb-secondary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={() => rememberBookingReturn({ claimGuestReceipt: true })}>{tr('accountChoice.signInSave')}</Link> : <>
+              {!customer ? workOnly ? <p className="cb-helper" data-work-only-notice>{t('accountMode.workOnlySave')}</p> : <Link className="cb-secondary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={() => rememberBookingReturn({ claimGuestReceipt: true })}>{tr('accountChoice.signInSave')}</Link> : <>
                 <button className="cb-secondary" type="button" disabled={claimBusy || accountLoading || !receipt.claimToken} onClick={async () => {
                   setClaimBusy(true); setClaimError('');
                   try { await customerBookingService.claim(receipt.claimToken); const saved = { ...receipt, accountSaved: true, claimToken: undefined }; saveBookingReceipt(saved); setReceipt(saved); }
@@ -639,9 +639,9 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <BookingSection feedback={panel === 'details' && !catalogError && !inlinePhoneError ? bookingError : null} id="choose-details" title={tr('guided.details')} summary={time ? customer?.name || (details.name && details.email ? `${details.name} · ${details.email}` : '') : ''} open={panel === 'details' && Boolean(time)} onEdit={() => openPanel('details')} editLabel={tr('edit')} disabled={busy || !appointmentReady}>
               {time && date && <>
                 {!customer && !accountLoading && <section className="cb-account-choice" aria-labelledby="booking-account-choice-title">
-                  <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p>{tr('accountChoice.hint')}</p>
-                  <div className="cb-account-choice-actions"><Link className="cb-primary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={rememberBookingReturn}>{t('customerAuth.signIn')}</Link>{!needsOnlineAccount && <button className="cb-secondary" type="button" onClick={() => { setGuest(true); setTimeout(() => formRef.current?.querySelector('input')?.focus(), 0); }} aria-pressed={guest}>{tr('accountChoice.guest')}</button>}</div>
-                  {needsOnlineAccount ? <p className="cb-helper">{t('shopPayment.signInForApproval')}</p> : guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
+                  <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p data-work-only-notice={workOnly || undefined}>{workOnly ? t('accountMode.workOnlyBooking') : tr('accountChoice.hint')}</p>
+                  <div className="cb-account-choice-actions">{!workOnly && <Link className="cb-primary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={rememberBookingReturn}>{t('customerAuth.signIn')}</Link>}{!needsOnlineAccount && <button className="cb-secondary" type="button" onClick={() => { setGuest(true); setTimeout(() => formRef.current?.querySelector('input')?.focus(), 0); }} aria-pressed={guest}>{tr('accountChoice.guest')}</button>}</div>
+                  {needsOnlineAccount ? <p className="cb-helper">{t(workOnly ? 'accountMode.workOnlyApproval' : 'shopPayment.signInForApproval')}</p> : guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
                 </section>}
                 <section className="cb-confirm-summary" aria-label={tr('three.bookingSummary')}>{renderSummary()}</section>
                 {(customer || (guest && !needsOnlineAccount)) && !accountLoading && <form ref={formRef} className="cb-details" onSubmit={confirmBooking} id="booking-confirm-form" noValidate>

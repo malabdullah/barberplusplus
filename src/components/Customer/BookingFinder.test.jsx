@@ -9,7 +9,8 @@ import BookingFinder from './BookingFinder';
 import { customerBookingService as service } from '../../services/customerBooking.service';
 import { getKuwaitDate } from '../../utils/customerBooking';
 import { saveBookingDraft, readBookingDraft, rememberBookingReturn, readBookingReturnDraft, saveBookingReceipt, readBookingReceipt } from '../../utils/customerBookingDraft';
-vi.mock('../../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({customer:null,loading:false}) }));
+const authState = vi.hoisted(() => ({ value: { customer: null, loading: false } }));
+vi.mock('../../context/CustomerAuthContext', () => ({ useCustomerAuth: () => authState.value }));
 vi.mock('../../context/CustomerFavouritesContext', () => ({ useCustomerFavourites: () => ({items:[],loading:false}) }));
 vi.mock('../../services/customerBooking.service', () => ({customerBookingService:{filters:vi.fn(),search:vi.fn(),selection:vi.fn()}}));
 vi.mock('./FavouriteButton', () => ({default:()=>null}));
@@ -21,6 +22,7 @@ async function open(entries = ['/book']) {
   render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={entries}><BookingFinder checkout={Checkout}/></MemoryRouter></I18nextProvider>);
 }
 beforeEach(()=>{
+  authState.value={customer:null,loading:false};
   vi.resetAllMocks(); vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); localStorage.clear();sessionStorage.clear();props=null;
   service.filters.mockResolvedValue({cities:[{city:'Sharq'}]});
   service.search.mockResolvedValue({items:[{id:'barber',name:'Omar',city:'Sharq',shop_name:'Seafront'}],kind:'barber',nextCursor:null});
@@ -110,4 +112,19 @@ it('combines cities from one governorate and resets the shop and cursor when loc
     city: 'Rumaithiya', branchId: '', cursor: null,
   })));
   expect(readBookingDraft()).toMatchObject({ locationCities: ['Rumaithiya'], locationGovernorateId: 2, barberId: '', serviceIds: [] });
+});
+
+it('lets a work-only session browse shops as a guest and explains how to book',async()=>{
+ authState.value={customer:null,workOnly:true,loading:false};
+ service.search.mockResolvedValue({items:[{id:'shop',name:'Seafront',city:'Sharq'}],kind:'shop',nextCursor:null});
+ await open();
+ expect(screen.getByRole('note')).toHaveTextContent('book as a guest');
+ fireEvent.click(screen.getByRole('button',{name:/Choose a shop/}));
+ fireEvent.click(await screen.findByRole('checkbox',{name:'Sharq',exact:true}));fireEvent.click(screen.getByRole('button',{name:'Show shops'}));
+ expect(await screen.findByRole('button',{name:/Seafront/})).toBeInTheDocument();
+ expect(screen.queryByText('Search is unavailable. Please try again.')).not.toBeInTheDocument();
+});
+it('shows no work-account note to guests or signed-in customers',async()=>{
+ await open();expect(screen.queryByRole('note')).not.toBeInTheDocument();cleanup();
+ authState.value={customer:{id:'c'},workOnly:false,loading:false};await open();expect(screen.queryByRole('note')).not.toBeInTheDocument();
 });

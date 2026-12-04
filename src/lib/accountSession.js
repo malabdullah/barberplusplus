@@ -17,4 +17,7 @@ export function migrateAccountSession(storage, key) {
   } catch { /* Unavailable or malformed browser storage must not prevent login. */ }
 }
 export const customerCapable = role => ['customer', 'manager', 'barber'].includes(role);
+// Stored platform roles (Super Admin is `admin`, Admin is `agent`) are work-only:
+// they never hold a customer identity, so public pages treat them as guests.
+export const workOnlyRole = role => role === 'admin' || role === 'agent';
 export const workDestination = role => ({ manager: '/dashboard', barber: '/barber' })[role];

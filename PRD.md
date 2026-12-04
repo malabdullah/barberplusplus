@@ -159,6 +159,14 @@ The public website footer links to the Kuwait App Store and Google Play listings
    authentication returns. A guest booking is not private account ownership;
    saving it requires the documented short-lived receipt and canonical identity
    checks. Phone equality alone must not import someone else's history.
+   A work-only session (stored `admin`/`agent`: Super Admin and Admin) browses
+   discovery and books only as a guest: the website sends shop search and guest
+   phone checks without that session's token, explains guest booking or switching
+   to a customer account, and hides the checkout sign-in and save-to-account
+   actions. Approval-first online payment and saving a booking still need a
+   customer account signed in before booking.
+   Customer-capable tokens are always sent, so expired, revoked or MFA-incomplete
+   ones are refused rather than treated as guest (hosted Test, 4 December 2026).
 4. Account booking lists, rescheduling, cancellation, rebooking and ratings enforce
    live ownership and eligibility. Completed/cancelled and historical records
    retain the approved behavior when catalogs or account details change.

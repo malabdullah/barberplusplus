@@ -17,8 +17,8 @@ const runtime = vi.hoisted(() => ({ onlinePaymentsEnabled: false }));
 vi.mock('../lib/runtimeConfig', () => runtime);
 vi.mock('../services/bWallet.service', () => ({ walletRpc: vi.fn(), walletBooking: vi.fn(), walletAmountFils: () => null }));
 vi.mock('../context/CustomerFavouritesContext', () => ({ useCustomerFavourites: () => ({ items: favouritesState.items, loading: false, busy: false, toggle: vi.fn() }) }));
-const customerState = vi.hoisted(() => ({ customer: null, updateProfile: vi.fn() }));
-vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: customerState.customer, loading: false, refresh: vi.fn(), updateProfile: customerState.updateProfile }) }));
+const customerState = vi.hoisted(() => ({ customer: null, workOnly: false, updateProfile: vi.fn() }));
+vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: customerState.customer, workOnly: customerState.workOnly, loading: false, refresh: vi.fn(), updateProfile: customerState.updateProfile }) }));
 vi.mock('../context/AppContext', () => ({ useApp: () => ({ setLanguage: vi.fn() }) }));
 vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { packages: vi.fn(), getCatalog: vi.fn(), confirmPhone: vi.fn(), checkoutPolicy: vi.fn(), phoneConfig: vi.fn(), accountProof: vi.fn(), getSlots: vi.fn(), guestProof: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), claim: vi.fn(), book: vi.fn() } }));
 const catalog = {
@@ -32,7 +32,7 @@ let i18n;
 beforeEach(async () => {
   vi.resetAllMocks();
   sessionStorage.clear(); localStorage.clear();
-  customerState.customer = null;
+  customerState.customer = null; customerState.workOnly = false;
   runtime.onlinePaymentsEnabled = false;
   favouritesState.items = [];
   customerState.updateProfile.mockResolvedValue({});
@@ -606,4 +606,19 @@ it('email-only signed-in checkout shows email and allows booking without a phone
   expect(customerState.updateProfile).not.toHaveBeenCalled();
   expect(customerBookingService.accountProof).toHaveBeenCalled();
   expect(customerBookingService.confirmPhone).not.toHaveBeenCalled();
+});
+
+it('books a work-only session as a guest and explains how to save the booking', async () => {
+  cleanup(); customerState.workOnly = true;
+  customerBookingService.book.mockResolvedValue({ ...receipt, claimToken: 'receipt-proof' });
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><CustomerBooking /></MemoryRouter></I18nextProvider>);
+  await screen.findByLabelText('City');
+  await chooseAppointment();
+  expect(screen.getByText(en.accountMode.workOnlyBooking)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: en.customerAuth.signIn })).not.toBeInTheDocument();
+  await requestVerification(); click('Confirm booking'); await screen.findByText('TESTREF');
+  expect(customerBookingService.guestProof).toHaveBeenCalled();
+  expect(customerBookingService.accountProof).not.toHaveBeenCalled();
+  expect(screen.getByText(en.accountMode.workOnlySave)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: en.customerBooking.accountChoice.signInSave })).not.toBeInTheDocument();
 });
