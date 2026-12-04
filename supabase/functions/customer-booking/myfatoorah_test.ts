@@ -355,3 +355,46 @@ Deno.test('a payment pause never stops the sweep from reconciling or refunding',
   assert.equal(response.status, 204);
   assert.deepEqual(actions, ['sweep', 'inquire', 'claim-refund', 'refund-pending', 'refunded', 'defer']);
 });
+Deno.test('a picked, enabled method goes straight to that method once; resume and paused start ignore new picks', async () => {
+  const creates: any[] = []; let state = 'creating'; let claimed = false;
+  const view = () => ({ id, state, totalFils: 5000, holdUntil: new Date(Date.now() + 7 * 60000).toISOString() });
+  const enabled = ['KNET', 'CARD'];
+  const adapter = myfatoorahBooking({ token: 'test-only',
+    methods: { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) },
+    rpc: async (action) => {
+      if (action === 'start' || action === 'approval-checkout') return { ...view(), create: state === 'creating' };
+      if (action === 'claim-create') { if (claimed) return false; claimed = true; return true; }
+      if (action === 'attach') state = 'pending';
+      if (action === 'read') return view();
+      return view();
+    },
+    fetcher: async (_url, options) => {
+      creates.push(JSON.parse(String(options?.body)));
+      return Response.json({ IsSuccess: true, Data: { InvoiceId: invoice, PaymentURL: 'https://demo.myfatoorah.com/KWT/ie/demo' } });
+    } });
+  await adapter.start({ id, language: 'ar' }, capability, undefined, false, 'CARD');
+  await adapter.start({ id, language: 'ar' }, capability, undefined, false, 'KNET');
+  assert.equal(creates.length, 1);
+  assert.equal(creates[0].PaymentMethod, 'CARD');
+  assert.equal(creates[0].DisplayPaymentMethods, undefined);
+  assert.deepEqual((await adapter.methods()).map((m: any) => m.code), ['KNET', 'CARD']);
+  await assert.rejects(adapter.start({ id }, capability, undefined, true, 'KNET'), /NOT_AVAILABLE/);
+  // A method switched off at MyFatoorah falls back to the hosted choice.
+  state = 'creating'; claimed = false;
+  await adapter.approvalCheckout(id, capability, 0, {}, 'en', false, 'APPLE_PAY');
+  assert.equal(creates[1].PaymentMethod, undefined);
+  assert.deepEqual(creates[1].DisplayPaymentMethods, ['knet', 'card']);
+  const web = websiteBookingPayments(adapter, () => Promise.resolve({}), false);
+  assert.deepEqual(await web.methods(), [], 'no picker while payments are paused');
+  const live = websiteBookingPayments(adapter, () => Promise.resolve({}), true);
+  state = 'creating'; claimed = false;
+  await live.start({ id, language: 'en' }, capability, 1000, true, 'KNET');
+  assert.equal(creates[2].PaymentMethod, 'KNET', 'website wrapper never passes the native flag');
+});
+Deno.test('without a method catalog the hosted page keeps offering KNET and card', async () => {
+  const f = fixture();
+  await f.adapter.start({ id, language: 'en' }, capability, undefined, false, 'KNET');
+  const body = JSON.parse(f.calls.find(c => c.options?.method === 'POST').options.body);
+  assert.equal(body.PaymentMethod, undefined);
+  assert.deepEqual(body.DisplayPaymentMethods, ['knet', 'card']);
+});

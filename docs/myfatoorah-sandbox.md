@@ -137,3 +137,49 @@ Apply the two `*_myfatoorah_booking_*.sql` migrations only to hosted Test.
 `myfatoorah-booking-approval.sql` run transactionally and roll back their fixtures.
 The allowlist and synthetic settlement configuration are separately prepared
 Test data, not hardcoded into those migrations.
+
+
+## Choosing the payment method on Barber++ — 4 December 2026
+
+Owner request, 4 December 2026: the customer picks the payment method on the
+Barber++ website, then goes straight to that method at MyFatoorah.
+
+- `_shared/myfatoorah-methods.ts` reads `GET /v3/payment-methods` with the
+  sandbox token (cached 10 minutes per running copy; a failure is cached for 30
+  seconds). Only methods enabled on the account **and** on Barber++'s reviewed
+  list are offered: `KNET`, `CARD`, `APPLE_PAY`, `GOOGLE_PAY` (provider
+  `ApiName` values `KNET`, `CARD`, `APPLEPAY`, `GOOGLEPAY`), KWD only.
+- `customer-booking` action `online-payment-methods` (Test website only) and
+  `b-wallet` action `methods` (signed-in, gated) return the list; both return
+  an empty list while new customer payments are paused.
+- `online-start`, `online-approval-checkout` and top-up `start` accept an
+  optional `paymentMethod`. A malformed value is refused (400). A method that is
+  not enabled right now, or an unreadable list, falls back to the previous
+  hosted page (`DisplayPaymentMethods: knet, card`), so the list can never block
+  a payment. An enabled choice is sent as `PaymentMethod` on create.
+- The choice applies only when that request creates the invoice. Resuming an
+  attempt keeps its existing invoice and method; no second invoice is created.
+- Apple Pay is shown only where the browser reports `ApplePaySession`
+  support. Native app requests never send a method and are unchanged.
+  Subscription checkout already lets the manager choose KNET or card.
+- Amounts, idempotency keys, server-side verification, refunds and the sweep are
+  unchanged. No database change.
+
+Design update, 4 December 2026 (owner's mock-up): the picker is a "Select
+payment method" card with one full-width row per method (radio, logo, name,
+currency) and the selected row highlighted; the button reads "Pay now". The
+server inlines each method's MyFatoorah logo as a small `data:` image (only
+`https://*.myfatoorah.com`, PNG/JPEG/WebP/GIF/SVG, at most 24 KB, no token sent),
+so the Test Worker's image policy is unchanged; a missing logo shows a text badge.
+
+Hosted Test verification of the real method list and of a direct KNET and card
+payment is pending; until then this is GitHub-only.
+
+One payment list, 4 December 2026 (owner request via Codex 032): booking review
+shows a single "Select payment method" group: Pay at the shop (only where the
+shop accepts it), each enabled provider method, and eligible B-Wallet and split
+rows. Pay at the shop keeps Confirm booking and never creates an invoice; a
+provider row uses Pay now. A split shows the remainder and its own provider
+choice. While the list loads, a loading line replaces the rows and Pay now waits;
+if it cannot load, one clearly labelled fallback row sends the customer to
+MyFatoorah's own page. The pay-after-approval page uses the same list.

@@ -20,7 +20,7 @@ vi.mock('../context/CustomerFavouritesContext', () => ({ useCustomerFavourites: 
 const customerState = vi.hoisted(() => ({ customer: null, updateProfile: vi.fn() }));
 vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: customerState.customer, loading: false, refresh: vi.fn(), updateProfile: customerState.updateProfile }) }));
 vi.mock('../context/AppContext', () => ({ useApp: () => ({ setLanguage: vi.fn() }) }));
-vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { packages: vi.fn(), getCatalog: vi.fn(), confirmPhone: vi.fn(), checkoutPolicy: vi.fn(), phoneConfig: vi.fn(), accountProof: vi.fn(), getSlots: vi.fn(), guestProof: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), claim: vi.fn(), book: vi.fn() } }));
+vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { packages: vi.fn(), getCatalog: vi.fn(), confirmPhone: vi.fn(), checkoutPolicy: vi.fn(), phoneConfig: vi.fn(), accountProof: vi.fn(), getSlots: vi.fn(), guestProof: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), claim: vi.fn(), book: vi.fn(), onlinePaymentMethods: vi.fn(), startOnlinePayment: vi.fn() } }));
 const catalog = {
   branches: [{ id: 'branch', name: 'Seafront shop', city: 'Kuwait City', address: 'Waterfront' }, { id: 'other', name: 'Salmiya shop', city: 'Salmiya' }],
   barbers: [{ id: 'omar', branchId: 'branch', name: 'Omar', serviceIds: ['hair', 'wash'], maxBookingDays: 30 }, { id: 'ali', branchId: 'branch', name: 'Ali', serviceIds: ['beard'], maxBookingDays: 30 }],
@@ -117,7 +117,8 @@ describe('one-page guest booking', () => {
       slots: ['10:00'], online_payment: true, wallet_payment: true, pay_at_shop: payAtShop,
     });
     await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
-    expect(screen.getByRole('radio', { name: 'Pay online (Test)' })).toBeInTheDocument();
+    // No method list here: the clear fallback row is offered.
+    expect(await screen.findByRole('radio', { name: 'Pay online (Test)' })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'B-Wallet', exact: true })).not.toBeInTheDocument();
     if (payAtShop) expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
     else expect(screen.getByRole('radio', { name: 'Pay online (Test)' })).toBeChecked();
@@ -606,4 +607,115 @@ it('email-only signed-in checkout shows email and allows booking without a phone
   expect(customerState.updateProfile).not.toHaveBeenCalled();
   expect(customerBookingService.accountProof).toHaveBeenCalled();
   expect(customerBookingService.confirmPhone).not.toHaveBeenCalled();
+});
+
+describe('one payment list at checkout', () => {
+  const knet = { code: 'KNET', currency: 'KWD', logo: null };
+  const card = { code: 'CARD', currency: 'KWD', logo: null };
+  const online = async (slots, methods = [knet, card]) => {
+    runtime.onlinePaymentsEnabled = true;
+    customerBookingService.getSlots.mockResolvedValue({ slots: ['10:00'], online_payment: true, wallet_payment: false, ...slots });
+    if (methods instanceof Error) customerBookingService.onlinePaymentMethods.mockRejectedValue(methods);
+    else customerBookingService.onlinePaymentMethods.mockResolvedValue(methods);
+    customerBookingService.startOnlinePayment.mockResolvedValue({ attempt: { id: 'a', state: 'pending' } });
+    await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
+  };
+  const group = () => screen.getByRole('group', { name: en.customerBooking.onlinePayment.selectTitle });
+
+  it('a mixed shop lists pay at the shop and each provider method in one group, shop first and chosen', async () => {
+    await online({ pay_at_shop: true });
+    await screen.findByRole('radio', { name: 'KNET' });
+    const radios = screen.getAllByRole('radio').filter(radio => radio.name === 'payment-method');
+    expect(radios.map(radio => radio.value)).toEqual(['shop', 'KNET', 'CARD']);
+    for (const radio of radios) expect(group()).toContainElement(radio);
+    expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'Pay online (Test)' })).not.toBeInTheDocument();
+    expect(screen.queryByText(en.customerBooking.onlinePayment.method)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeInTheDocument();
+  });
+
+  it('choosing KNET continues with Pay now to the KNET gateway', async () => {
+    await online({ pay_at_shop: true });
+    const row = await screen.findByRole('radio', { name: 'KNET' });
+    row.focus(); fireEvent.click(row);
+    expect(row).toBeChecked();
+    expect(row.closest('label')).toHaveClass('pm-selected');
+    await requestVerification();
+    click(en.customerBooking.onlinePayment.payNow);
+    await waitFor(() => expect(customerBookingService.startOnlinePayment).toHaveBeenCalled());
+    expect(customerBookingService.startOnlinePayment.mock.calls[0][3]).toBe('KNET');
+    expect(customerBookingService.book).not.toHaveBeenCalled();
+  });
+
+  it('switching from card back to pay at the shop books without starting a gateway payment', async () => {
+    await online({ pay_at_shop: true });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Visa / Mastercard' }));
+    expect(screen.getByRole('button', { name: en.customerBooking.onlinePayment.payNow })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Pay at the shop' }));
+    await requestVerification();
+    click('Confirm booking');
+    await screen.findByText('TESTREF');
+    expect(customerBookingService.startOnlinePayment).not.toHaveBeenCalled();
+  });
+
+  it('an online-only shop has no shop row and starts on the first provider method', async () => {
+    await online({ pay_at_shop: false });
+    expect(await screen.findByRole('radio', { name: 'KNET' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'Pay at the shop' })).not.toBeInTheDocument();
+    await requestVerification();
+    fireEvent.click(screen.getByRole('radio', { name: 'Visa / Mastercard' }));
+    click(en.customerBooking.onlinePayment.payNow);
+    await waitFor(() => expect(customerBookingService.startOnlinePayment.mock.calls[0]?.[3]).toBe('CARD'));
+  });
+
+  it('a shop-only shop shows pay at the shop with no choices and confirms the booking', async () => {
+    runtime.onlinePaymentsEnabled = true;
+    customerBookingService.getSlots.mockResolvedValue({ slots: ['10:00'], online_payment: false, pay_at_shop: true });
+    await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
+    expect(screen.queryByRole('group', { name: en.customerBooking.onlinePayment.selectTitle })).not.toBeInTheDocument();
+    expect(screen.getByText('Pay at the shop')).toBeInTheDocument();
+    expect(customerBookingService.onlinePaymentMethods).not.toHaveBeenCalled();
+    await requestVerification();
+    click('Confirm booking');
+    await screen.findByText('TESTREF');
+    expect(customerBookingService.startOnlinePayment).not.toHaveBeenCalled();
+  });
+
+  it('when the method list cannot be loaded, one online row says so and payment falls back without a method', async () => {
+    await online({ pay_at_shop: false }, new Error('down'));
+    const fallback = await screen.findByRole('radio', { name: 'Pay online (Test)' });
+    expect(fallback).toBeChecked();
+    expect(await screen.findByText(en.customerBooking.onlinePayment.methodsUnavailable)).toBeInTheDocument();
+    await requestVerification();
+    click(en.customerBooking.onlinePayment.continue);
+    await waitFor(() => expect(customerBookingService.startOnlinePayment).toHaveBeenCalled());
+    expect(customerBookingService.startOnlinePayment.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it('while the method list loads, shows a loading line with no fallback radio and holds Pay now', async () => {
+    let finish;
+    runtime.onlinePaymentsEnabled = true;
+    customerBookingService.getSlots.mockResolvedValue({ slots: ['10:00'], online_payment: true, pay_at_shop: false });
+    customerBookingService.onlinePaymentMethods.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    customerBookingService.startOnlinePayment.mockResolvedValue({ attempt: { id: 'a', state: 'pending' } });
+    await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
+    await requestVerification();
+    expect(screen.getByText(en.customerBooking.onlinePayment.methodsLoading)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Pay online (Test)' })).not.toBeInTheDocument();
+    expect(screen.queryByText(en.customerBooking.onlinePayment.methodsUnavailable)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.customerBooking.onlinePayment.continue })).toBeDisabled();
+    await act(async () => finish([knet]));
+    expect(await screen.findByRole('radio', { name: 'KNET' })).toBeChecked();
+    click(en.customerBooking.onlinePayment.payNow);
+    await waitFor(() => expect(customerBookingService.startOnlinePayment.mock.calls[0]?.[3]).toBe('KNET'));
+  });
+
+  it('shows the list in Arabic', async () => {
+    await online({ pay_at_shop: true });
+    await screen.findByRole('radio', { name: 'KNET' });
+    await i18n.changeLanguage('ar');
+    expect(await screen.findByRole('group', { name: ar.customerBooking.onlinePayment.selectTitle })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: ar.customerBooking.onlinePayment.methods.KNET })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: ar.customerBooking.payAtShop })).toBeChecked();
+  });
 });

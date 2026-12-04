@@ -9,10 +9,12 @@ import en from '../i18n/locales/en.json';
 const runtime = vi.hoisted(() => ({ onlinePaymentsEnabled: true }));
 vi.mock('../lib/runtimeConfig', () => runtime);
 const topup = vi.hoisted(() => vi.fn());
+const methods = vi.hoisted(() => vi.fn());
 vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: { id: 'c1' }, loading: false }) }));
 vi.mock('../services/bWallet.service', () => ({
   walletAmountFils: value => (Number(value) * 1000) || null,
   walletTopupState: (...args) => topup(...args),
+  walletTopupMethods: () => methods(),
   walletRpc: action => Promise.resolve(action === 'status' ? { enabled: true }
     : { balanceFils: '0', heldFils: '0', acceptPayments: true, expiryMonths: 12, transactions: [] }),
 }));
@@ -22,7 +24,7 @@ import CustomerWallet from './CustomerWallet';
 const text = en.bWallet;
 let i18n;
 beforeEach(async () => {
-  runtime.onlinePaymentsEnabled = true; topup.mockReset(); sessionStorage.clear();
+  runtime.onlinePaymentsEnabled = true; topup.mockReset(); methods.mockReset(); methods.mockResolvedValue([]); sessionStorage.clear();
   i18n = i18next.createInstance(); await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -45,6 +47,37 @@ it('offers top-ups when the server accepts them', async () => {
   topup.mockResolvedValue({ topup: null, paused: false });
   mount();
   expect(await screen.findByRole('button', { name: text.continue })).toBeInTheDocument();
+});
+
+it('lets the customer pick an enabled MyFatoorah method and sends it with the top-up', async () => {
+  methods.mockResolvedValue([{ code: 'KNET', currency: 'KWD', logo: 'data:image/png;base64,iVBORw==' }, { code: 'CARD', currency: 'KWD', logo: null }, { code: 'APPLE_PAY', currency: 'KWD', logo: null }]);
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+  topup.mockImplementation(action => Promise.resolve(action === 'start'
+    ? { topup: { id: 't1', state: 'pending', amountFils: '5000', checkoutUrl: 'https://demo.myfatoorah.com/x' }, paused: false }
+    : { topup: null, paused: false }));
+  mount();
+  const card = await screen.findByLabelText(en.customerBooking.onlinePayment.methods.CARD);
+  expect(screen.getByLabelText(en.customerBooking.onlinePayment.methods.KNET)).toBeChecked();
+  // Apple Pay is hidden where the browser cannot use it.
+  expect(screen.queryByLabelText(en.customerBooking.onlinePayment.methods.APPLE_PAY)).toBeNull();
+  expect(screen.getByText(en.customerBooking.onlinePayment.selectTitle)).toBeInTheDocument();
+  fireEvent.click(card);
+  fireEvent.change(screen.getByLabelText(text.amount), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: en.customerBooking.onlinePayment.payNow }));
+  await vi.waitFor(() => expect(topup).toHaveBeenCalledWith('start', expect.objectContaining({ amountFils: 5000, paymentMethod: 'CARD' })));
+  vi.unstubAllGlobals();
+});
+
+it('shows no method picker when the list is unavailable and starts the top-up as before', async () => {
+  methods.mockRejectedValue(new Error('down'));
+  topup.mockImplementation(action => Promise.resolve(action === 'start'
+    ? { topup: { id: 't1', state: 'failed', amountFils: '5000' }, paused: false } : { topup: null, paused: false }));
+  mount();
+  fireEvent.change(await screen.findByLabelText(text.amount), { target: { value: '5' } });
+  expect(screen.queryByText(en.customerBooking.onlinePayment.selectTitle)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: text.continue }));
+  await vi.waitFor(() => expect(topup).toHaveBeenCalledWith('start', expect.not.objectContaining({ paymentMethod: expect.anything() })));
 });
 
 it('recovers when a pause starts just before Add money, without a reload', async () => {

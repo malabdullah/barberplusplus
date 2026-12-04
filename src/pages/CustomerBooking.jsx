@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Calendar, Check, CheckCircle2, Clock, Download, Loader2, Search, ShieldCheck, Store, UserRound, RotateCcw } from 'lucide-react';
+import { ArrowRight, Calendar, Check, CheckCircle2, Clock, CreditCard, Download, Hourglass, Loader2, Search, ShieldCheck, Split, Store, UserRound, RotateCcw, Wallet } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../context/CustomerFavouritesContext';
 import { usePublicNavigationBusy } from '../components/Public/PublicNavigationContext';
@@ -28,6 +28,7 @@ import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDa
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import { walletAmountFils, walletRpc } from '../services/bWallet.service';
 import { BookingPaymentReturn, clearPendingPayment, onlinePaymentLink, pendingPaymentKey, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
+import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, providerRows, useChosenMethod, usePaymentMethodList } from '../components/Customer/PaymentMethodPicker';
 import './CustomerBooking.css';
 
 const EMPTY_CATALOG = { branches: [], barbers: [], services: [] };
@@ -54,7 +55,7 @@ function favouritesFirst(options, favourites, kind) {
 
 export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetadata = [], onEditProvider, onClearSelection, paidReceipt }) {
   const { t, i18n } = useTranslation();
-  const { customer, refresh, updateProfile, loading: accountPending, error: accountError } = useCustomerAuth();
+  const { customer, refresh, updateProfile, loading: accountPending, error: accountError, workOnly } = useCustomerAuth();
   const accountLoading = accountPending || accountError;
   const { items: favourites } = useCustomerFavourites();
   const location = useLocation();
@@ -453,13 +454,15 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
         return;
       }
       if (paymentMethod==='split' && splitWallet && !validSplit) return;
+      if (methodsPending) return;
       if (payOnline) {
         const capability = crypto.randomUUID();
         saveOnlineBookingReceipt(null);
         try { savePendingPayment(capability); }
         catch { throw new Error('UPAYMENTS_CHECK_UNAVAILABLE'); }
         try {
-          const { attempt } = await customerBookingService.startOnlinePayment(booking, capability, canUseWallet && customer ? selectedWalletFils : undefined);
+          const { attempt } = await customerBookingService.startOnlinePayment(booking, capability,
+            canUseWallet && customer ? selectedWalletFils : undefined, cardPart && (customer || guest) ? onlineMethod || undefined : undefined);
           const link = onlinePaymentLink(attempt?.checkoutUrl);
           if (link) window.location.assign(link);
           else navigate('/book?payment=return', { replace: true });
@@ -497,6 +500,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const canPayOnline = onlinePaymentsEnabled && onlineAvailable && !confirmationRequired && Boolean(time)
     && Date.parse(`${date}T${time}:00+03:00`) > Date.now() + 8 * 60_000;
   const customerId = customer?.id;
+  const [offeredMethods, methodsStatus] = usePaymentMethodList(customerBookingService.onlinePaymentMethods, canPayOnline && panel === 'details');
+  const [onlineMethod, setOnlineMethod] = useChosenMethod(offeredMethods);
   useEffect(() => {
     if (!onlinePaymentsEnabled || !walletAvailable || panel !== 'details' || !customerId) return;
     let active = true;
@@ -525,6 +530,10 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const requestOnlineApproval = canRequestOnlineApproval && paymentMethod === 'after-approval';
   const paymentUnavailable = onlineOnly && !payOnline && !requestOnlineApproval;
   const selectedWalletFils = paymentMethod === 'wallet' ? totalFils : paymentMethod === 'split' ? splitFils : 0;
+  // Part of the price goes through MyFatoorah, so a method can be picked.
+  const cardPart = payOnline && (paymentMethod === 'online' || (paymentMethod === 'split' && splitWallet));
+  // Wait for the method list before a card payment can start.
+  const methodsPending = cardPart && methodsStatus === 'loading';
   const canContinue = panel === 'city' ? Boolean(city) : panel === 'shop' ? Boolean(branch) : panel === 'barber' ? Boolean(barber) : panel === 'services' ? Boolean(selectedServices.length && !packagesLoading && !packageInvalid) : appointmentReady && !accountLoading && (!finalDetails || Boolean(customer) || guest);
   const phoneCheckPending = accountPhoneKey && accountPhoneCheck?.key !== accountPhoneKey;
   const showPhoneVerification = Boolean(customer) && phoneConfig && !verification
@@ -633,7 +642,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <BookingSection feedback={panel === 'details' && !catalogError && !inlinePhoneError ? bookingError : null} id="choose-details" title={tr('guided.details')} summary={time ? customer?.name || (details.name && details.email ? `${details.name} · ${details.email}` : '') : ''} open={panel === 'details' && Boolean(time)} onEdit={() => openPanel('details')} editLabel={tr('edit')} disabled={busy || !appointmentReady}>
               {time && date && <>
                 {!customer && !accountLoading && <section className="cb-account-choice" aria-labelledby="booking-account-choice-title">
-                  <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p>{tr('accountChoice.hint')}</p>
+                  <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p data-work-account={(workOnly && !needsOnlineAccount) || undefined}>{workOnly && !needsOnlineAccount ? t('bookingFinder.workAccount') : tr('accountChoice.hint')}</p>
                   <div className="cb-account-choice-actions"><Link className="cb-primary" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={rememberBookingReturn}>{t('customerAuth.signIn')}</Link>{!needsOnlineAccount && <button className="cb-secondary" type="button" onClick={() => { setGuest(true); setTimeout(() => formRef.current?.querySelector('input')?.focus(), 0); }} aria-pressed={guest}>{tr('accountChoice.guest')}</button>}</div>
                   {needsOnlineAccount ? <p className="cb-helper">{t('shopPayment.signInForApproval')}</p> : guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
                 </section>}
@@ -666,7 +675,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                       {inlinePhoneError && bookingError}
                       <div className="cb-account-choice-actions cb-phone-verification-actions">
                         {bookingSubmit(tr(activePhoneSession ? (payOnline ? 'onlinePayment.verifyAndPay' : 'phoneVerification.verifyAndBook') : 'phoneVerification.send'),
-                          Boolean(paymentUnavailable || hasUnsupportedSavedNumber || (activePhoneSession && phoneCode.length !== 6)))}
+                          Boolean(paymentUnavailable || hasUnsupportedSavedNumber || methodsPending || (activePhoneSession && phoneCode.length !== 6)))}
                         {activePhoneSession && <button className="cb-secondary" type="button" disabled={resendIn > 0}
                           onClick={resendPhoneCode}>{resendIn > 0 ? tr('phoneVerification.wait', { count: resendIn }) : tr('phoneVerification.resend')}</button>}
                       </div>
@@ -682,28 +691,39 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                   <p>{policyDeadline(bookingPolicy.reschedule_minutes, 'reschedule')}</p>
                   <p>{t('customerAuth.account.timezone')}</p>
                 </div>}
-                {canRequestOnlineApproval && <fieldset className="cb-payment-method">
-                  <legend>{tr('onlinePayment.method')}</legend>
-                  {payAtShopAllowed && <label><input type="radio" name="payment-method" checked={!requestOnlineApproval} disabled={busy} onChange={() => setPaymentMethod('shop')} />{tr('payAtShop')}</label>}
-                  <label><input type="radio" name="payment-method" checked={requestOnlineApproval} disabled={busy} onChange={() => setPaymentMethod('after-approval')} />{t('bWallet.afterApproval')}</label>
-                </fieldset>}
-                {canPayOnline && (customer || guest) ? <fieldset className="cb-payment-method">
-                  <legend>{tr('onlinePayment.method')}</legend>
-                  {payAtShopAllowed && <label><input type="radio" name="payment-method" value="shop" checked={!payOnline} disabled={busy} onChange={() => setPaymentMethod('shop')} />{tr('payAtShop')}</label>}
-                  <label><input type="radio" name="payment-method" value="online" checked={payOnline && paymentMethod === 'online'} disabled={busy} onChange={() => setPaymentMethod('online')} />{tr('onlinePayment.option')}</label>
-                  {fullWallet && <label><input type="radio" name="payment-method" value="wallet" checked={paymentMethod === 'wallet'} disabled={busy} onChange={() => setPaymentMethod('wallet')} />{t('bWallet.walletOnly')}</label>}
-                  {splitWallet && <label><input type="radio" name="payment-method" value="split" checked={paymentMethod === 'split'} disabled={busy} onChange={() => { setPaymentMethod('split'); setSplitAmount((Math.min(balance.fils,totalFils-1)/1000).toFixed(3)); }} />{t('bWallet.splitChoice')}</label>}
-                </fieldset> : !canRequestOnlineApproval && (payAtShopAllowed
+                {canRequestOnlineApproval && <PaymentCard name="payment-method" disabled={busy}>
+                  {payAtShopAllowed && <PaymentRow name="payment-method" id="shop" checked={!requestOnlineApproval} onSelect={() => setPaymentMethod('shop')}
+                    logo={<IconLogo><Store /></IconLogo>} label={tr('payAtShop')} />}
+                  <PaymentRow name="payment-method" id="after-approval" checked={requestOnlineApproval} onSelect={() => setPaymentMethod('after-approval')}
+                    logo={<IconLogo><Hourglass /></IconLogo>} label={t('bWallet.afterApproval')} />
+                </PaymentCard>}
+                {canPayOnline && (customer || guest) ? <PaymentCard name="payment-method" disabled={busy}>
+                  {payAtShopAllowed && <PaymentRow name="payment-method" id="shop" checked={!payOnline} onSelect={() => setPaymentMethod('shop')}
+                    logo={<IconLogo><Store /></IconLogo>} label={tr('payAtShop')} />}
+                  {methodsStatus === 'loading' ? <p className="pm-note pm-loading" role="status">{tr('onlinePayment.methodsLoading')}</p>
+                    : offeredMethods.length ? providerRows(offeredMethods, { name: 'payment-method', value: onlineMethod, active: payOnline && paymentMethod === 'online', t,
+                      onSelect: code => { setPaymentMethod('online'); setOnlineMethod(code); } })
+                    : <PaymentRow name="payment-method" id="online" checked={payOnline && paymentMethod === 'online'} onSelect={() => setPaymentMethod('online')}
+                      logo={<IconLogo><CreditCard /></IconLogo>} label={tr('onlinePayment.option')} detail={tr('onlinePayment.methodsUnavailable')} />}
+                  {fullWallet && <PaymentRow name="payment-method" id="wallet" checked={paymentMethod === 'wallet'} onSelect={() => setPaymentMethod('wallet')}
+                    logo={<IconLogo><Wallet /></IconLogo>} label={t('bWallet.walletOnly')} detail={tr('onlinePayment.walletBalance', { amount: money(balance.fils / 1000) })} />}
+                  {splitWallet && <PaymentRow name="payment-method" id="split" checked={paymentMethod === 'split'}
+                    onSelect={() => { setPaymentMethod('split'); setSplitAmount((Math.min(balance.fils,totalFils-1)/1000).toFixed(3)); }}
+                    logo={<IconLogo><Split /></IconLogo>} label={t('bWallet.splitChoice')} detail={tr('onlinePayment.walletBalance', { amount: money(balance.fils / 1000) })} />}
+                  {splitWallet && paymentMethod==='split' && <div className="pm-split-detail">
+                    <label className="cb-field-label" htmlFor="booking-wallet-amount">{t('bWallet.walletAmount')}</label>
+                    <input className="cb-input" id="booking-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
+                    {validSplit && <p className="cb-helper">{t('bWallet.split', {
+                      wallet: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format(splitFils/1000),
+                      card: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000),
+                    })}</p>}
+                    {validSplit && <PaymentMethodPicker compact name="split-method" methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod}
+                      disabled={busy} title={tr('onlinePayment.remainderTitle', { amount: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000) })} />}
+                    {validSplit && !offeredMethods.length && <p className="pm-note" role="status">{tr(methodsStatus === 'loading' ? 'onlinePayment.methodsLoading' : 'onlinePayment.methodsUnavailable')}</p>}
+                  </div>}
+                </PaymentCard> : !canRequestOnlineApproval && (payAtShopAllowed
                   ? <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
                   : !canPayOnline && !needsOnlineAccount && <p className="cb-alert" role="status">{paymentsPaused ? tr('errors.PAYMENTS_PAUSED') : t('shopPayment.onlineUnavailable')}</p>)}
-                {splitWallet && paymentMethod==='split' && <div>
-                  <label className="cb-field-label" htmlFor="booking-wallet-amount">{t('bWallet.walletAmount')}</label>
-                  <input className="cb-input" id="booking-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
-                  {validSplit && <p className="cb-helper">{t('bWallet.split', {
-                    wallet: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format(splitFils/1000),
-                    card: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000),
-                  })}</p>}
-                </div>}
               </>}
           </BookingSection>
         </>}
@@ -711,7 +731,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <div className="cb-action-context" aria-live="polite">{selectedServices.length ? totalLabel : branch ? tr('branchSelected', { name: name(branch) }) : cityName(city)}</div>
           <div className="cb-action-buttons">
             {finalDetails
-              ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? 'onlinePayment.continue' : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy))
+              ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? (cardPart && offeredMethods.length ? 'onlinePayment.payNow' : 'onlinePayment.continue') : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy || methodsPending))
               : <button id="booking-next" type="button" className="cb-primary" disabled={!canContinue || busy || catalogError}
                 onClick={() => openPanel(PANELS[panelIndex + 1])}>{nextLabel}<ArrowRight size={20} className="cb-directional" /></button>}
           </div>

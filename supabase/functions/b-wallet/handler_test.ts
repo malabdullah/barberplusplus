@@ -174,3 +174,30 @@ Deno.test('every reply states whether new top-ups are accepted, so the page foll
     assert.equal((await (await call({ action: 'check', id })).json()).acceptsNew, acceptsNew);
   }
 });
+
+Deno.test('top-up methods: listed only while accepting, an enabled pick goes straight to it, malformed picks are refused', async () => {
+  const posts: Data[] = []; let creates = 0; const enabled = ['KNET', 'GOOGLE_PAY'];
+  const methods = { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) };
+  const make = (acceptsNew: boolean) => createWalletHandler({ acceptsNew, token: 'unit-test-token', methods: methods as any,
+    allows: () => Promise.resolve(true), identify: () => Promise.resolve(identity),
+    rpc: (action, rowId, data) => Promise.resolve(action === 'start' ? { id: rowId, state: 'creating', amountFils: String(data.amount_fils), create: true }
+      : { id: rowId, state: 'pending', checkoutUrl: data.checkout_url }),
+    fetcher: (_url, init) => {
+      creates++; posts.push(JSON.parse(String(init?.body)));
+      return Promise.resolve(Response.json({ IsSuccess: true, Data: { InvoiceId: invoice, PaymentURL: 'https://demo.myfatoorah.com/KWT/ie/topup' } }));
+    } });
+  const call = (handler: ReturnType<typeof make>, body: Data, native = false) => handler(new Request(walletSite, { method: 'POST',
+    headers: { Authorization: 'Bearer signed-in', ...(native ? { 'x-barber-native-wallet': '1' } : {}) }, body: JSON.stringify(body) }));
+  const open = make(true);
+  assert.deepEqual((await (await call(open, { action: 'methods' })).json()).methods.map((m: Data) => m.code), ['KNET', 'GOOGLE_PAY']);
+  assert.deepEqual(await (await call(make(false), { action: 'methods' })).json(), { methods: [] });
+  assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: 'GOOGLE_PAY' })).status, 200);
+  assert.equal(posts[0].PaymentMethod, 'GOOGLE_PAY'); assert.equal(posts[0].DisplayPaymentMethods, undefined);
+  await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: 'CARD' });
+  assert.equal(posts[1].PaymentMethod, undefined, 'a method not enabled falls back to the hosted choice');
+  assert.deepEqual(posts[1].DisplayPaymentMethods, ['knet', 'card']);
+  for (const bad of ['STC', 'knet', 3]) {
+    assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: bad })).status, 400);
+  }
+  assert.equal(creates, 2);
+});

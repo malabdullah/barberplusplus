@@ -35,6 +35,21 @@ export async function walletTopupState(action, data = {}) {
   return { topup: value.topup, paused: value.acceptsNew === false };
 }
 
+// MyFatoorah methods the customer may pick for a top-up; empty means the
+// choice is made on MyFatoorah's own page, as before.
+export async function walletTopupMethods() {
+  const token = await customerToken();
+  if (!token) return [];
+  const response = await functionFetch(`${appConfig.supabaseUrl}/functions/v1/b-wallet`, {
+    method: 'POST', signal: AbortSignal.timeout(20000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: 'methods' }),
+  });
+  if (!response.ok) return [];
+  const value = await response.json();
+  return Array.isArray(value.methods) ? value.methods : [];
+}
+
 export async function walletBooking(action, id, data = {}) {
   const { data: value, error } = await supabase.rpc('b_wallet_booking', { p_action: action, p_id: id, p_data: data });
   if (error) throw new Error(error.message.match(/^(?:WALLET|BOOKING)_[A-Z_]+$/)?.[0] || 'WALLET_UNAVAILABLE');

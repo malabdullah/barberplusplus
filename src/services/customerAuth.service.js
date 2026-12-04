@@ -1,5 +1,5 @@
 import { registerWebApple } from './customerApple.service';
-import { customerCapable } from '../lib/accountSession';
+import { customerCapable, workOnlyRole } from '../lib/accountSession';
 import { redirectStaffMfa } from '../lib/staffMfaReturn';
 import { passwordProof, rememberPasswordProof, forgetPasswordProof } from '../lib/customerPasswordProof';
 import { verifyEmailInIsolation } from './signupConfirmation.service';
@@ -13,6 +13,23 @@ export async function customerToken() {
   const { data, error } = await customerSupabase.auth.getSession();
   if (error) throw new Error('AUTH_REQUIRED');
   return data.session?.access_token || '';
+}
+// Customer booking treats a work-only staff session as a guest, so it must not
+// present that session (the server would reject it as an unverified customer).
+// Every other session is still sent, so the server keeps rejecting expired,
+// revoked or two-step-incomplete customer-capable credentials instead of the
+// page quietly continuing as a guest.
+export async function customerBookingToken() {
+  if (!customerSupabase) return '';
+  const { data, error } = await customerSupabase.auth.getSession();
+  if (error) throw new Error('AUTH_REQUIRED');
+  if (workOnlyRole(data.session?.user?.app_metadata?.role)) return '';
+  return data.session?.access_token || '';
+}
+export async function workOnlySession() {
+  if (!customerSupabase) return false;
+  const { data, error } = await customerSupabase.auth.getSession();
+  return !error && workOnlyRole(data.session?.user?.app_metadata?.role);
 }
 async function request(action, data = {}, authenticated = false) {
   if (!customerFeaturesEnabled) throw new Error('NOT_AVAILABLE');

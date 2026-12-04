@@ -9,7 +9,8 @@ import BookingFinder from './BookingFinder';
 import { customerBookingService as service } from '../../services/customerBooking.service';
 import { getKuwaitDate } from '../../utils/customerBooking';
 import { saveBookingDraft, readBookingDraft, rememberBookingReturn, readBookingReturnDraft, saveBookingReceipt, readBookingReceipt } from '../../utils/customerBookingDraft';
-vi.mock('../../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({customer:null,loading:false}) }));
+const auth = vi.hoisted(() => ({ customer: null, loading: false, workOnly: false }));
+vi.mock('../../context/CustomerAuthContext', () => ({ useCustomerAuth: () => auth }));
 vi.mock('../../context/CustomerFavouritesContext', () => ({ useCustomerFavourites: () => ({items:[],loading:false}) }));
 vi.mock('../../services/customerBooking.service', () => ({customerBookingService:{filters:vi.fn(),search:vi.fn(),selection:vi.fn()}}));
 vi.mock('./FavouriteButton', () => ({default:()=>null}));
@@ -21,7 +22,7 @@ async function open(entries = ['/book']) {
   render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={entries}><BookingFinder checkout={Checkout}/></MemoryRouter></I18nextProvider>);
 }
 beforeEach(()=>{
-  vi.resetAllMocks(); vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); localStorage.clear();sessionStorage.clear();props=null;
+  vi.resetAllMocks(); auth.workOnly=false; vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); localStorage.clear();sessionStorage.clear();props=null;
   service.filters.mockResolvedValue({cities:[{city:'Sharq'}]});
   service.search.mockResolvedValue({items:[{id:'barber',name:'Omar',city:'Sharq',shop_name:'Seafront'}],kind:'barber',nextCursor:null});
   service.selection.mockResolvedValue({branches:[{id:'shop',city:'Sharq'}],barbers:[{id:'barber'}],services:[],maxDuration:60});
@@ -110,4 +111,23 @@ it('combines cities from one governorate and resets the shop and cursor when loc
     city: 'Rumaithiya', branchId: '', cursor: null,
   })));
   expect(readBookingDraft()).toMatchObject({ locationCities: ['Rumaithiya'], locationGovernorateId: 2, barberId: '', serviceIds: [] });
+});
+it('lets a work-only staff session browse shops as a guest and offers a customer account instead',async()=>{
+ auth.workOnly=true;
+ service.search.mockResolvedValue({items:[{id:'shop',name:'Seafront',city:'Sharq'}],kind:'shop',nextCursor:null});
+ await open();
+ const notice=screen.getByText(/signed in with a work account/);
+ expect(notice).toHaveTextContent('book as a guest');
+ const link=screen.getByRole('link',{name:'Use a customer account'});
+ expect(link).toHaveAttribute('href','/customer/sign-in?next=book');
+ fireEvent.click(screen.getByRole('button',{name:/Choose a shop/}));
+ fireEvent.click(await screen.findByRole('checkbox',{name:'Sharq',exact:true}));fireEvent.click(screen.getByRole('button',{name:'Show shops'}));
+ expect(await screen.findByRole('button',{name:/Seafront/})).toBeInTheDocument();
+ expect(screen.queryByText('Search is unavailable. Please try again.')).not.toBeInTheDocument();
+ expect(service.search).toHaveBeenCalledWith(expect.objectContaining({mode:'shop'}));
+});
+it('shows no work-account notice when the session is not work-only',async()=>{
+ await open();
+ expect(screen.queryByText(/signed in with a work account/)).not.toBeInTheDocument();
+ expect(screen.queryByRole('link',{name:'Use a customer account'})).not.toBeInTheDocument();
 });

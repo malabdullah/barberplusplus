@@ -7,7 +7,7 @@ vi.mock('../lib/staffMfaReturn', () => ({ redirectStaffMfa }));
 vi.mock('../lib/runtimeConfig', () => ({ isTest: true, customerFeaturesEnabled: true, appConfig: { appUrl: window.location.origin, supabaseUrl: 'http://127.0.0.1:55321', supabasePublishableKey: 'test-public-key' } }));
 vi.mock('../lib/customerSupabase', () => ({ customerSupabase: { auth }, CUSTOMER_AUTH_STORAGE_KEY: 'barber-customer-auth' }));
 import { rememberPasswordProof } from '../lib/customerPasswordProof';
-import { customerAuthService } from './customerAuth.service';
+import { customerAuthService, customerBookingToken, workOnlySession } from './customerAuth.service';
 const request = vi.fn();
 beforeEach(() => {
   vi.resetAllMocks(); sessionStorage.clear(); localStorage.clear(); vi.stubGlobal('fetch', request);
@@ -143,4 +143,22 @@ it('treats a lost credential-write response as uncertain and clears the local id
   await expect(customerAuthService.changePassword({ currentPassword: 'Current12!', password: 'Changed12!', confirmPassword: 'Changed12!' })).rejects.toThrow('PASSWORD_UPDATE_UNCERTAIN');
   expect(request).toHaveBeenCalledTimes(1);
   expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+it.each(['admin', 'agent'])('does not present a work-only %s session to customer booking', async role => {
+  auth.getSession.mockResolvedValue({ data: { session: { access_token: 'staff-token', user: { app_metadata: { role } } } } });
+  await expect(customerBookingToken()).resolves.toBe('');
+  await expect(workOnlySession()).resolves.toBe(true);
+});
+it.each(['customer', 'manager', 'barber', undefined])('always presents a %s session so the server can reject it', async role => {
+  auth.getSession.mockResolvedValue({ data: { session: { access_token: 'account-token', user: { app_metadata: role ? { role } : {} } } } });
+  await expect(customerBookingToken()).resolves.toBe('account-token');
+  await expect(workOnlySession()).resolves.toBe(false);
+});
+it('sends no booking token without a session and fails closed when the session cannot be read', async () => {
+  auth.getSession.mockResolvedValue({ data: { session: null } });
+  await expect(customerBookingToken()).resolves.toBe('');
+  await expect(workOnlySession()).resolves.toBe(false);
+  auth.getSession.mockResolvedValue({ data: { session: null }, error: new Error('storage') });
+  await expect(customerBookingToken()).rejects.toThrow('AUTH_REQUIRED');
+  await expect(workOnlySession()).resolves.toBe(false);
 });

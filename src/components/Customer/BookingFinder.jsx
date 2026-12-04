@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, Calendar, Clock, Loader2, Search, Store, UserRound, RotateCcw } from 'lucide-react';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../../context/CustomerFavouritesContext';
 import { customerBookingService } from '../../services/customerBooking.service';
-import { readBookingDraft, readBookingReceipt, readBookingReturnDraft, saveBookingDraft, saveBookingReceipt, forgetBookingReturn } from '../../utils/customerBookingDraft';
+import { readBookingDraft, readBookingReceipt, readBookingReturnDraft, saveBookingDraft, saveBookingReceipt, forgetBookingReturn, rememberBookingReturn } from '../../utils/customerBookingDraft';
 import { getKuwaitDate, addBookingDays } from '../../utils/customerBooking';
 import { bookingCityGroups } from '../../utils/bookingCityGroups';
 import { shopWording } from '../../utils/customerTerminology';
@@ -20,7 +20,7 @@ const empty = { city: '', locationCities: [], locationGovernorateId: null, branc
 const emptyCatalog = { branches: [], barbers: [], services: [] };
 export default function BookingFinder({ checkout: Checkout }) {
   const { t, i18n } = useTranslation(); const tr = (key, values) => t(`bookingFinder.${key}`, values);
-  const { customer, loading: authLoading } = useCustomerAuth(); const { items: favourites } = useCustomerFavourites();
+  const { customer, loading: authLoading, workOnly } = useCustomerAuth(); const { items: favourites } = useCustomerFavourites();
   const location = useLocation(); const navigate = useNavigate();
   const [initial] = useState(() => {
     const saved = location.state?.bookingDraft || location.state?.rebookingDraft || readBookingReturnDraft() || readBookingDraft();
@@ -146,6 +146,7 @@ export default function BookingFinder({ checkout: Checkout }) {
     && /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.rangeStart || '') && /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.rangeEnd || '') && draft.rangeStart <= draft.rangeEnd;
   return <div className="customer-booking bf-page" dir={arabic ? 'rtl' : 'ltr'}><div className="cb-layout"><main id="booking-content" className="cb-main">
     <h1 ref={heading} tabIndex={-1}>{!mode ? tr('title') : mode === 'shop' && draft.branchId ? tr('barberTitle') : tr(`${mode}Title`)}</h1>
+    {workOnly && <p className="cb-alert" role="status" data-work-account>{tr('workAccount')} <Link className="cb-text-button" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={() => rememberBookingReturn()}>{tr('useCustomerAccount')}</Link></p>}
     {!mode ? <>{hasSelection && resetButton}<div className="bf-methods">{[['time', Calendar], ['barber', UserRound], ['shop', Store]].map(([value, Icon]) => <button key={value} type="button" className="bf-method" onClick={() => chooseMode(value)} data-booking-mode={value}><Icon size={26} aria-hidden="true" /><span><strong>{tr(`${value}Title`)}</strong><span>{tr(`${value}Description`)}</span></span><ArrowRight size={20} aria-hidden="true" /></button>)}</div></> : <>
       <div className="bf-toolbar"><button className="cb-text-button" type="button" onClick={() => { requestVersion.current++; setMode(''); setLoading(false); }}><ArrowLeft size={16} />{tr('changeMethod')}</button>
         {resetButton}

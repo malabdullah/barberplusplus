@@ -5,6 +5,8 @@ import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { walletAmountFils, walletBooking, walletRpc } from '../services/bWallet.service';
 import { customerBookingService } from '../services/customerBooking.service';
 import { clearPendingPayment, onlinePaymentLink, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
+import { CreditCard, Split, Wallet } from 'lucide-react';
+import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, providerRows, useChosenMethod, usePaymentMethodList } from '../components/Customer/PaymentMethodPicker';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import './CustomerBooking.css';
@@ -69,16 +71,21 @@ function PayApproved({ id }) {
   const chooseSplit = balance>0 && total>1;
   const splitFils = walletAmountFils(splitAmount);
   const validSplit = splitFils>0 && splitFils<total && splitFils<=balance;
+  const [offeredMethods, methodsStatus] = usePaymentMethodList(customerBookingService.onlinePaymentMethods, Boolean(detail) && onlinePaymentsEnabled && !expired && !waiting);
+  const [onlineMethod, setOnlineMethod] = useChosenMethod(offeredMethods);
+  // Part of the price goes through MyFatoorah, so a method can be picked.
+  const cardPart = tender === 'gateway' || (tender === 'split' && chooseSplit);
 
   async function pay(event) {
     event.preventDefault();
-    if (running.current || expired || waiting || tender==='split' && !validSplit) return;
+    if (running.current || expired || waiting || tender==='split' && !validSplit || cardPart && methodsStatus === 'loading') return;
     running.current = true; setBusy(true); setError('');
     try {
       const amount = tender === 'wallet' && chooseAll ? total : tender === 'split' && chooseSplit ? splitFils : 0;
       if (intent.current?.amount !== amount) intent.current = { amount, key: crypto.randomUUID() };
       savePendingPayment(intent.current.key);
-      const { attempt } = await customerBookingService.payApproved(id, amount, intent.current.key, i18n.language);
+      const { attempt } = await customerBookingService.payApproved(id, amount, intent.current.key, i18n.language,
+        cardPart && amount < total ? onlineMethod || undefined : undefined);
       setRefused(0);
       const link = onlinePaymentLink(attempt?.checkoutUrl);
       if (link) { window.location.assign(link); return; }
@@ -105,18 +112,27 @@ function PayApproved({ id }) {
       <p>{tr('payBy', { date: new Intl.DateTimeFormat(i18n.language,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuwait'}).format(new Date(detail.payBy)) })}</p>
       <p className="wallet-balance"><bdi>{money(total)}</bdi></p>
       <form onSubmit={pay}>
-        <fieldset className="cb-payment-method" disabled={busy}>
-          <legend>{t('customerBooking.onlinePayment.method')}</legend>
-          <label><input type="radio" name="approved-tender" checked={tender==='gateway'} onChange={() => setTender('gateway')} />{t('customerBooking.onlinePayment.option')}</label>
-          {chooseAll && <label><input type="radio" name="approved-tender" checked={tender==='wallet'} onChange={() => setTender('wallet')} />{tr('walletOnly')}</label>}
-          {chooseSplit && <label><input type="radio" name="approved-tender" checked={tender==='split'} onChange={() => { setTender('split'); setSplitAmount((Math.min(balance,total-1)/1000).toFixed(3)); }} />{tr('splitChoice')}</label>}
-        </fieldset>
-        {chooseSplit && tender==='split' && <div className="wallet-panel">
-          <label className="cb-field-label" htmlFor="approved-wallet-amount">{tr('walletAmount')}</label>
-          <input className="cb-input" id="approved-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
-          {validSplit && <p className="cb-helper">{tr('split',{wallet:money(splitFils),card:money(total-splitFils)})}</p>}
-        </div>}
-        <button className="cb-primary" type="submit" disabled={busy || tender==='split' && !validSplit}>{tr('payNow')}</button>
+        <PaymentCard name="approved-tender" disabled={busy}>
+          {methodsStatus === 'loading' ? <p className="pm-note pm-loading" role="status">{t('customerBooking.onlinePayment.methodsLoading')}</p>
+            : offeredMethods.length ? providerRows(offeredMethods, { name: 'approved-tender', value: onlineMethod, active: tender === 'gateway', t,
+              onSelect: code => { setTender('gateway'); setOnlineMethod(code); } })
+            : <PaymentRow name="approved-tender" id="gateway" checked={tender==='gateway'} onSelect={() => setTender('gateway')}
+              logo={<IconLogo><CreditCard /></IconLogo>} label={t('customerBooking.onlinePayment.option')} detail={t('customerBooking.onlinePayment.methodsUnavailable')} />}
+          {chooseAll && <PaymentRow name="approved-tender" id="wallet" checked={tender==='wallet'} onSelect={() => setTender('wallet')}
+            logo={<IconLogo><Wallet /></IconLogo>} label={tr('walletOnly')} detail={t('customerBooking.onlinePayment.walletBalance', { amount: money(balance) })} />}
+          {chooseSplit && <PaymentRow name="approved-tender" id="split" checked={tender==='split'}
+            onSelect={() => { setTender('split'); setSplitAmount((Math.min(balance,total-1)/1000).toFixed(3)); }}
+            logo={<IconLogo><Split /></IconLogo>} label={tr('splitChoice')} detail={t('customerBooking.onlinePayment.walletBalance', { amount: money(balance) })} />}
+          {chooseSplit && tender==='split' && <div className="pm-split-detail">
+            <label className="cb-field-label" htmlFor="approved-wallet-amount">{tr('walletAmount')}</label>
+            <input className="cb-input" id="approved-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
+            {validSplit && <p className="cb-helper">{tr('split',{wallet:money(splitFils),card:money(total-splitFils)})}</p>}
+            {validSplit && <PaymentMethodPicker compact name="approved-split-method" methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod}
+              disabled={busy} title={t('customerBooking.onlinePayment.remainderTitle', { amount: money(total-splitFils) })} />}
+            {validSplit && methodsStatus === 'unavailable' && <p className="pm-note" role="status">{t('customerBooking.onlinePayment.methodsUnavailable')}</p>}
+          </div>}
+        </PaymentCard>
+        <button className="cb-primary" type="submit" disabled={busy || tender==='split' && !validSplit || cardPart && methodsStatus === 'loading'}>{tr('payNow')}</button>
       </form>
     </section> : !error && <p role="status">{tr('loading')}</p>}
   </main></div>;

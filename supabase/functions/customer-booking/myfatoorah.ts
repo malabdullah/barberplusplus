@@ -1,9 +1,12 @@
 import { checkoutUrl, fils, invoiceClosed, transactionOutcome } from '../myfatoorah-subscription/handler.ts';
 import { pilotSite } from './payment-site.ts';
 import { PAYMENTS_PAUSED, sandboxApi } from '../_shared/payment-controls.ts';
+import { methodFields, type PaymentChoice, type PaymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 
 type Data = Record<string, any>;
-type Config = { token: string; rpc: (action: string, id: string | null, data: Data) => Promise<any>; fetcher?: typeof fetch };
+type Config = { token: string; rpc: (action: string, id: string | null, data: Data) => Promise<any>; fetcher?: typeof fetch;
+  // The customer's chosen payment method is honoured only when enabled here.
+  methods?: PaymentMethodCatalog };
 const api = sandboxApi;
 const refundAmount = (data: Data | undefined) => data?.Amount?.BaseCurrency === 'KWD' ? fils(data.Amount.ValueInBaseCurrency) : null;
 
@@ -19,7 +22,10 @@ export function myfatoorahBooking(config: Config) {
     });
     return { status: r.status, body: await r.json().catch(() => null) };
   }
-  async function checkout(attempt: Data, language: string) {
+  // A choice applies only when this request creates the invoice. Resuming an
+  // attempt keeps its existing invoice and method: a second invoice for the
+  // same booking could be paid twice.
+  async function checkout(attempt: Data, language: string, choice: PaymentChoice | null = null) {
     if (!attempt.create) return attempt;
     // The card part only; a fully wallet-funded booking needs no gateway.
     const external = attempt.externalFils ?? attempt.totalFils;
@@ -27,9 +33,10 @@ export function myfatoorahBooking(config: Config) {
     if (!await call('claim-create', attempt.id)) return attempt;
     const expires = Date.parse(attempt.holdUntil) - 30000;
     if (!Number.isFinite(expires) || expires <= Date.now() + 60000) return await call('failed', attempt.id);
+    const method = config.methods ? await config.methods.resolve(choice) : null;
     const r = await request('POST', 'payments', {
       Order: { Amount: external / 1000, Currency: 'KWD', ExternalIdentifier: attempt.id },
-      DisplayPaymentMethods: ['knet', 'card'],
+      ...methodFields(method),
       PaymentExpiry: new Date(expires).toISOString(), NotificationOption: 'LINK', OperationType: 'PAY',
       Language: language === 'ar' ? 'AR' : 'EN',
       IntegrationUrls: { Redirection: pilotSite + '/book?payment=return' },
@@ -102,15 +109,18 @@ export function myfatoorahBooking(config: Config) {
   return {
     route: (data: Data, id: string | null = null) => call('route', id, data),
     slots: (data: Data) => call('slots', null, data),
-    async start(data: Data, capability: string, walletFils?: number, native = false) {
+    async start(data: Data, capability: string, walletFils?: number, native = false, choice: PaymentChoice | null = null) {
       if (native) throw Error('UPAYMENTS_NOT_AVAILABLE');
       return await checkout(await call('start', data.id, { booking: data, capability,
-        ...(walletFils === undefined ? {} : { wallet_fils: walletFils }) }), data.language);
+        ...(walletFils === undefined ? {} : { wallet_fils: walletFils }) }), data.language, choice);
     },
+    // Enabled methods the website may offer; empty means no picker.
+    methods: async () => config.methods ? await config.methods.list() : [],
     requestApproval: (data: Data) => call('request-approval', data.id, { booking: data }),
-    async approvalCheckout(id: string, capability: string, walletFils: number, identity: Data, language: string, native = false) {
+    async approvalCheckout(id: string, capability: string, walletFils: number, identity: Data, language: string, native = false,
+      choice: PaymentChoice | null = null) {
       if (native) throw Error('UPAYMENTS_NOT_AVAILABLE');
-      return await checkout(await call('approval-checkout', id, { ...identity, capability, wallet_fils: walletFils }), language);
+      return await checkout(await call('approval-checkout', id, { ...identity, capability, wallet_fils: walletFils }), language, choice);
     },
     async check(capability: string, identity: Data = {}) {
       const attempt = await call('read', null, { capability, ...identity });
@@ -169,10 +179,12 @@ export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahB
       // shop allows it, and an online-only shop is told payment is paused.
       return acceptsNew ? slots : { ...slots, ...atShop, payments_paused: true };
     },
-    start: async (data: Data, capability: string, wallet?: number) => {
+    start: async (data: Data, capability: string, wallet?: number, _native?: boolean, choice: PaymentChoice | null = null) => {
       if (!acceptsNew) return await existingOrPaused(capability, data);
-      return await myfatoorah.start(data, capability, wallet);
+      return await myfatoorah.start(data, capability, wallet, false, choice);
     },
+    // No picker while new payments are paused.
+    methods: async () => acceptsNew ? await myfatoorah.methods() : [],
     check: async (capability: string, identity: Data = {}) => {
       const attempt = await myfatoorah.check(capability, identity);
       return acceptsNew ? attempt : withoutCheckout(attempt);
@@ -181,9 +193,10 @@ export function websiteBookingPayments(myfatoorah: ReturnType<typeof myfatoorahB
       refuseWhenPaused();
       return myfatoorah.requestApproval(data);
     },
-    approvalCheckout: async (id: string, capability: string, wallet: number, identity: Data, language: string) => {
+    approvalCheckout: async (id: string, capability: string, wallet: number, identity: Data, language: string, _native?: boolean,
+      choice: PaymentChoice | null = null) => {
       if (!acceptsNew) return await existingOrPaused(capability, identity);
-      return await myfatoorah.approvalCheckout(id, capability, wallet, identity, language);
+      return await myfatoorah.approvalCheckout(id, capability, wallet, identity, language, false, choice);
     },
   };
 }

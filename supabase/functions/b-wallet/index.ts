@@ -3,7 +3,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2.89.0';
 import { customerIdentity } from '../_shared/customer-session.ts';
 import { createTestBoundary } from '../_shared/test-boundary.ts';
 import { createWalletHandler } from './handler.ts';
-import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
+import { paymentControlsFromEnv, sandboxApi } from '../_shared/payment-controls.ts';
+import { paymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const token = Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '';
@@ -19,6 +20,7 @@ const active = environment === 'cloud-test' && controls.sandbox && boundary.enab
 if (active) {
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   Deno.serve(withErrorReporting('b-wallet', createWalletHandler({ token, acceptsNew: controls.acceptsCustomer, allows: boundary.allows,
+    methods: paymentMethodCatalog({ api: sandboxApi, token }),
     identify: jwt => jwt ? customerIdentity(admin, jwt) : Promise.resolve(null),
     rpc: async (action, id, data) => {
       const result = await admin.rpc('b_wallet_topup_service', { p_action: action, p_id: id, p_data: data });

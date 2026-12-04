@@ -1,6 +1,7 @@
 import { customerRuntime } from '../_shared/customer-runtime.ts';
 import { requestsNativeWallet } from '../_shared/native-wallet-test.ts';
 import type { GooglePhoneConfig } from './google-phone.ts';
+import { parsePaymentChoice, type PaymentChoice, type PaymentOption } from '../_shared/myfatoorah-methods.ts';
 type Body = Record<string, unknown>;
 type PaymentAttempt = { id: string; state: string; accountSaved: boolean };
 type Dependencies = {
@@ -30,10 +31,13 @@ type Dependencies = {
   paymentPilot?: {
     // New payments are paused (checks, reconciliation and refunds continue).
     paused?: boolean;
-    start: (data: Body, capability: string, walletFils?: number, native?: boolean) => Promise<unknown>;
+    start: (data: Body, capability: string, walletFils?: number, native?: boolean, choice?: PaymentChoice | null) => Promise<unknown>;
+    // Enabled MyFatoorah methods the website may offer (website pilot only).
+    methods?: () => Promise<PaymentOption[]>;
     check: (capability: string, identity?: Body) => Promise<PaymentAttempt | null>;
     requestApproval?: (data: Body) => Promise<unknown>;
-    approvalCheckout?: (id: string, capability: string, walletFils: number, identity: Body, language: string, native?: boolean) => Promise<unknown>;
+    approvalCheckout?: (id: string, capability: string, walletFils: number, identity: Body, language: string, native?: boolean,
+      choice?: PaymentChoice | null) => Promise<unknown>;
     slots: (data: Body) => Promise<unknown>;
   };
   websitePaymentPilot?: Dependencies['paymentPilot'];
@@ -114,6 +118,13 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       const applyShopPolicy = paymentClient && deps.shopPaymentPolicy;
       const online = body.action === 'online-start';
       const requestApproval = body.action === 'online-request-approval';
+      // Only the website picks a method; native apps keep MyFatoorah's own page.
+      const choice = testWebsite && pilot ? parsePaymentChoice(body.paymentMethod) : null;
+      if (choice === undefined) return reply(400, { error: 'PAYMENT_METHOD_INVALID' });
+      if (body.action === 'online-payment-methods') {
+        if (!testWebsite || !pilot) return reply(404, { error: 'NOT_AVAILABLE' });
+        return reply(200, { methods: pilot.methods ? await pilot.methods() : [] });
+      }
       if (body.action === 'online-approval-checkout') {
         if (!pilot?.approvalCheckout) return reply(404, { error:'NOT_AVAILABLE' });
         if (!uuid.test(String(body.bookingId)) || !uuid.test(String(body.capability)) || !proofWalletAmount(body.walletFils)) {
@@ -123,7 +134,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
         const owner = bearer && deps.customer ? await deps.customer(bearer) : null;
         if (!owner) return reply(401, { error:'AUTH_REQUIRED' });
         return reply(200, { attempt: await pilot.approvalCheckout(String(body.bookingId), String(body.capability), body.walletFils,
-          { account_user_id:owner.id, session_id:owner.session_id }, body.language === 'ar' ? 'ar' : 'en', nativeWallet || undefined) });
+          { account_user_id:owner.id, session_id:owner.session_id }, body.language === 'ar' ? 'ar' : 'en', nativeWallet || undefined, choice) });
       }
       if (requestApproval) {
         if (!pilot?.requestApproval) return reply(404, { error:'NOT_AVAILABLE' });
@@ -395,7 +406,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
         if ((nativeWallet || body.walletFils !== undefined) && (!proofWalletAmount(body.walletFils) || !data.account_user_id)) {
           return reply(400, { error:'WALLET_INVALID' });
         }
-        return reply(200, { attempt: await pilot.start(data, String(body.capability), body.walletFils as number | undefined, nativeWallet || undefined) });
+        return reply(200, { attempt: await pilot.start(data, String(body.capability), body.walletFils as number | undefined, nativeWallet || undefined, choice) });
       }
       if (body.action === 'slots' && pilot) return reply(200, await pilot.slots(data));
       if (applyShopPolicy && !pilot && body.action === 'slots') {

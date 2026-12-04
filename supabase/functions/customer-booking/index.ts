@@ -5,8 +5,9 @@ import { createCustomerBookingHandler } from './handler.ts';
 import { confirmGooglePhone, startGoogleTestPhone } from './google-phone.ts';
 import { bookingMonth } from './statistics.ts';
 import { bookingRPC, recoveredServiceNames } from './native-compatibility.ts';
-import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
+import { paymentControlsFromEnv, sandboxApi } from '../_shared/payment-controls.ts';
 import { bookingBackground, myfatoorahBooking, websiteBookingPayments } from './myfatoorah.ts';
+import { paymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -47,6 +48,7 @@ const bookingRpc = async (action: string, id: string | null, data: Record<string
 const myfatoorahToken = Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '';
 const myfatoorah = shopPaymentPolicy && myfatoorahToken ? myfatoorahBooking({
   token: myfatoorahToken,
+  methods: paymentMethodCatalog({ api: sandboxApi, token: myfatoorahToken }),
   rpc: async (action, id, data) => {
     const result = await admin.rpc('myfatoorah_test_booking', { p_action: action, p_id: id, p_data: data });
     if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
