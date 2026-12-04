@@ -100,3 +100,14 @@ Deno.test('create fields go straight to the chosen method or keep the old hosted
   assert.deepEqual(methodFields('KNET'), { PaymentMethod: 'KNET' });
   assert.deepEqual(methodFields(null), { DisplayPaymentMethods: ['knet', 'card'] });
 });
+
+Deno.test('allows refuses only a method missing from a known list', async () => {
+  let body: unknown = listing([{ ApiName: 'KNET', CurrencyIso: 'KWD' }]);
+  let clock = 0;
+  const catalog = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 't', now: () => clock,
+    fetcher: () => Promise.resolve(Response.json(body)) });
+  assert.equal(await catalog.allows('KNET'), true);
+  assert.equal(await catalog.allows('CARD'), false);
+  clock += 11 * 60_000; body = { IsSuccess: false };
+  assert.equal(await catalog.allows('CARD'), true);
+});

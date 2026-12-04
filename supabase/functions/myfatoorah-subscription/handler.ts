@@ -1,4 +1,5 @@
 import { PAYMENTS_PAUSED, sandboxApi, sandboxProject, sandboxSite } from '../_shared/payment-controls.ts';
+import { parsePaymentChoice, type PaymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 
 export const testProject = sandboxProject;
 export const testSite = sandboxSite;
@@ -12,6 +13,8 @@ type Config = {
   manager: (token: string, action: string, data: Payload) => Promise<any>;
   provider: (action: string, id: string, data: Payload) => Promise<any>;
   fetcher?: typeof fetch;
+  // Methods enabled on the MyFatoorah account, offered on the billing page.
+  methods?: PaymentMethodCatalog;
 };
 
 function withoutCheckout(value: Payload) {
@@ -171,8 +174,22 @@ export function createHandler(config: Config) {
       const body = await readBody(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('MYFATOORAH_INVALID');
       const { action, businessId, ...data } = body;
-      if (!['read', 'quote', 'start', 'check'].includes(action) || typeof businessId !== 'string') {
+      if (!['read', 'quote', 'start', 'check', 'methods'].includes(action) || typeof businessId !== 'string') {
         throw new Error('MYFATOORAH_INVALID');
+      }
+      // The methods to show, as rows: only to a manager the database allows to
+      // check out for this business, and none while new checkouts are paused.
+      if (action === 'methods') {
+        const current = await config.manager(token, 'read', { businessId });
+        if (current?.eligible !== true || config.acceptsNew !== true || !config.methods) return reply({ methods: [] });
+        return reply({ methods: await config.methods.list() });
+      }
+      // A new quote binds its method, so it must be one MyFatoorah has switched
+      // on (when the list is known). The database also checks the spelling.
+      if (action === 'quote' && data.paymentMethod !== undefined) {
+        const choice = parsePaymentChoice(data.paymentMethod);
+        if (!choice) throw new Error('MYFATOORAH_INVALID');
+        if (config.methods && !await config.methods.allows(choice)) throw new Error('MYFATOORAH_METHOD_DISABLED');
       }
       if (action === 'start') {
         if (config.acceptsNew !== true) throw new Error(PAYMENTS_PAUSED);

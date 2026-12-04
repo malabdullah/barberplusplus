@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Calendar, Check, CheckCircle2, Clock, CreditCard, Download, Hourglass, Loader2, Search, ShieldCheck, Split, Store, UserRound, RotateCcw, Wallet } from 'lucide-react';
+import { ArrowRight, Calendar, Check, CheckCircle2, Clock, Download, Hourglass, Loader2, Search, ShieldCheck, Split, Store, UserRound, RotateCcw, Wallet } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../context/CustomerFavouritesContext';
 import { usePublicNavigationBusy } from '../components/Public/PublicNavigationContext';
@@ -28,7 +28,7 @@ import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDa
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import { walletAmountFils, walletRpc } from '../services/bWallet.service';
 import { BookingPaymentReturn, clearPendingPayment, onlinePaymentLink, pendingPaymentKey, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
-import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, providerRows, useChosenMethod, usePaymentMethodList } from '../components/Customer/PaymentMethodPicker';
+import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, ProviderOptions, useChosenMethod, usePaymentMethodList } from '../components/Payments/PaymentMethodPicker';
 import './CustomerBooking.css';
 
 const EMPTY_CATALOG = { branches: [], barbers: [], services: [] };
@@ -700,11 +700,9 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                 {canPayOnline && (customer || guest) ? <PaymentCard name="payment-method" disabled={busy}>
                   {payAtShopAllowed && <PaymentRow name="payment-method" id="shop" checked={!payOnline} onSelect={() => setPaymentMethod('shop')}
                     logo={<IconLogo><Store /></IconLogo>} label={tr('payAtShop')} />}
-                  {methodsStatus === 'loading' ? <p className="pm-note pm-loading" role="status">{tr('onlinePayment.methodsLoading')}</p>
-                    : offeredMethods.length ? providerRows(offeredMethods, { name: 'payment-method', value: onlineMethod, active: payOnline && paymentMethod === 'online', t,
-                      onSelect: code => { setPaymentMethod('online'); setOnlineMethod(code); } })
-                    : <PaymentRow name="payment-method" id="online" checked={payOnline && paymentMethod === 'online'} onSelect={() => setPaymentMethod('online')}
-                      logo={<IconLogo><CreditCard /></IconLogo>} label={tr('onlinePayment.option')} detail={tr('onlinePayment.methodsUnavailable')} />}
+                  <ProviderOptions methods={offeredMethods} status={methodsStatus} name="payment-method" value={onlineMethod}
+                    active={payOnline && paymentMethod === 'online'} onSelect={code => { setPaymentMethod('online'); setOnlineMethod(code); }}
+                    fallback={{ id: 'online', onSelect: () => setPaymentMethod('online') }} />
                   {fullWallet && <PaymentRow name="payment-method" id="wallet" checked={paymentMethod === 'wallet'} onSelect={() => setPaymentMethod('wallet')}
                     logo={<IconLogo><Wallet /></IconLogo>} label={t('bWallet.walletOnly')} detail={tr('onlinePayment.walletBalance', { amount: money(balance.fils / 1000) })} />}
                   {splitWallet && <PaymentRow name="payment-method" id="split" checked={paymentMethod === 'split'}
@@ -718,8 +716,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                       card: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000),
                     })}</p>}
                     {validSplit && <PaymentMethodPicker compact name="split-method" methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod}
-                      disabled={busy} title={tr('onlinePayment.remainderTitle', { amount: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000) })} />}
-                    {validSplit && !offeredMethods.length && <p className="pm-note" role="status">{tr(methodsStatus === 'loading' ? 'onlinePayment.methodsLoading' : 'onlinePayment.methodsUnavailable')}</p>}
+                      status={methodsStatus} disabled={busy} title={tr('onlinePayment.remainderTitle', { amount: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000) })} />}
                   </div>}
                 </PaymentCard> : !canRequestOnlineApproval && (payAtShopAllowed
                   ? <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>

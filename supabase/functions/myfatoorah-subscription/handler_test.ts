@@ -263,3 +263,33 @@ Deno.test('while subscriptions are paused, read and check hide the checkout link
   assertEquals(open.paymentsPaused, undefined);
   assertEquals(open.attempt.checkoutUrl, pending.checkoutUrl);
 });
+
+Deno.test('billing lists enabled methods, refuses a disabled or malformed method at quote, and sends Apple Pay straight through', async () => {
+  const enabled = ['KNET', 'APPLE_PAY'];
+  const methods = { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null }))),
+    allows: (c: string) => Promise.resolve(enabled.includes(c)), resolve: (c: string) => Promise.resolve(c) };
+  const quotes: any[] = [];
+  const f = fixture({ methods, manager: (_t: string, action: string, data: any) => {
+    if (action === 'quote') { quotes.push(data); return Promise.resolve({ totalFils: 22500, paymentMethod: data.paymentMethod }); }
+    return Promise.resolve({ eligible: true, attempt: { id, state: 'creating', createdAt: new Date().toISOString(),
+      quote: { totalFils: 22500, paymentMethod: 'APPLE_PAY' } } });
+  } });
+  assertEquals((await (await f.send({ action: 'methods' })).json()).methods.map((m: any) => m.code), ['KNET', 'APPLE_PAY']);
+  assertEquals((await f.send({ action: 'quote', paymentMethod: 'APPLE_PAY', count: 3 })).status, 200);
+  const disabled = await f.send({ action: 'quote', paymentMethod: 'CARD', count: 3 });
+  assertEquals([disabled.status, (await disabled.json()).error], [409, 'MYFATOORAH_METHOD_DISABLED']);
+  assertEquals((await f.send({ action: 'quote', paymentMethod: 'AMEX', count: 3 })).status, 400);
+  assertEquals(quotes.map(q => q.paymentMethod), ['APPLE_PAY']);
+  await f.send({ action: 'start', requestId: id });
+  const create = f.calls.find((c: any) => c.options?.method === 'POST');
+  assertEquals(JSON.parse(create.options.body).PaymentMethod, 'APPLE_PAY');
+  const paused = fixture({ methods, acceptsNew: false });
+  assertEquals(await (await paused.send({ action: 'methods' })).json(), { methods: [] });  const outsider = fixture({ methods, manager: () => Promise.resolve({ eligible: false }) });
+  assertEquals(await (await outsider.send({ action: 'methods' })).json(), { methods: [] });
+});
+
+Deno.test('an unreadable method list never blocks a subscription quote', async () => {
+  const methods = { list: () => Promise.resolve([]), allows: () => Promise.resolve(true), resolve: () => Promise.resolve(null) };
+  const f = fixture({ methods, manager: () => Promise.resolve({ totalFils: 22500, paymentMethod: 'CARD' }) });
+  assertEquals((await f.send({ action: 'quote', paymentMethod: 'CARD', count: 3 })).status, 200);
+});

@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CreditCard } from 'lucide-react';
 import './PaymentMethodPicker.css';
+
+// The one payment method list for Barber++: customer booking, pay after
+// approval, B-Wallet top-up and manager subscriptions all build their
+// "Select payment method" card from the pieces in this file, so rows, logos,
+// loading and fallback states look and behave the same everywhere.
 
 const CODES = ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY'];
 // Shown in place of a logo MyFatoorah did not supply (brand text, not translated).
@@ -102,9 +108,33 @@ export function providerRows(methods, { name, value, active = true, onSelect, t 
     logo={<ProviderLogo method={method} />} label={t(`customerBooking.onlinePayment.methods.${method.code}`)} detail={method.currency} />);
 }
 
-export default function PaymentMethodPicker({ methods, value, onChange, disabled = false, name = 'online-method', title, compact = false }) {
+function MethodsNote({ status, className = 'pm-note' }) {
   const { t } = useTranslation();
-  if (!methods.length) return null;
+  return <p className={status === 'loading' ? `${className} pm-loading` : className} role="status">
+    {t(`customerBooking.onlinePayment.${status === 'loading' ? 'methodsLoading' : 'methodsUnavailable'}`)}
+  </p>;
+}
+
+// The provider rows inside a larger card (one that also offers the shop or
+// B-Wallet). While the list loads a loading line stands in for them; when it
+// cannot load, `fallback` ({ id, onSelect }) is one row that sends the payer
+// to MyFatoorah's own choice page.
+export function ProviderOptions({ methods, status, name, value, active = true, onSelect, fallback }) {
+  const { t } = useTranslation();
+  if (status === 'loading') return <MethodsNote status="loading" />;
+  if (methods.length) return providerRows(methods, { name, value, active, onSelect, t });
+  if (!fallback) return null;
+  return <PaymentRow name={name} id={fallback.id} checked={active} onSelect={fallback.onSelect}
+    logo={<IconLogo><CreditCard /></IconLogo>} label={t('customerBooking.onlinePayment.option')}
+    detail={t('customerBooking.onlinePayment.methodsUnavailable')} />;
+}
+
+// A complete "Select payment method" card of provider methods. With `status`
+// from usePaymentMethodList, an empty list shows the loading or unavailable
+// line instead of the card; without it, an empty list shows nothing.
+export default function PaymentMethodPicker({ methods, value, onChange, disabled = false, name = 'online-method', title, compact = false, status }) {
+  const { t } = useTranslation();
+  if (!methods.length) return status && status !== 'idle' && status !== 'ready' ? <MethodsNote status={status} /> : null;
   return <PaymentCard title={title} name={name} disabled={disabled} compact={compact}>
     {providerRows(methods, { name, value, onSelect: onChange, t })}
   </PaymentCard>;

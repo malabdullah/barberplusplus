@@ -109,19 +109,26 @@ export function paymentMethodCatalog(config: { api: string; token: string; fetch
       return [];
     }
   }
+  // The enabled methods Barber++ supports, best first; empty when unknown.
+  async function list(): Promise<PaymentOption[]> {
+    if (cached && cached.until > now()) return cached.methods;
+    inflight ??= load().finally(() => { inflight = null; });
+    return await inflight;
+  }
   return {
-    // The enabled methods Barber++ supports, best first; empty when unknown.
-    async list(): Promise<PaymentOption[]> {
-      if (cached && cached.until > now()) return cached.methods;
-      inflight ??= load().finally(() => { inflight = null; });
-      return await inflight;
+    list,
+    // Whether a method may be quoted: refused only when the list is known and
+    // the method is not on it. An unreadable list never blocks a payment.
+    async allows(choice: PaymentChoice): Promise<boolean> {
+      const methods = await list();
+      return !methods.length || methods.some(method => method.code === choice);
     },
     // The method to send to MyFatoorah: the customer's choice when it is
     // enabled right now, otherwise null (the hosted page then lets the customer
     // choose). Never refuses a payment because the list could not be read.
     async resolve(choice: PaymentChoice | null): Promise<PaymentChoice | null> {
       if (!choice) return null;
-      return (await this.list()).some(method => method.code === choice) ? choice : null;
+      return (await list()).some(method => method.code === choice) ? choice : null;
     },
   };
 }
