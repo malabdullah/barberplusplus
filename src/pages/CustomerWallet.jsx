@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { walletAmountFils, walletRpc, walletTopupMethods, walletTopupState } from '../services/bWallet.service';
-import PaymentMethodPicker, { useChosenMethod, usePaymentMethods } from '../components/Customer/PaymentMethodPicker';
+import PaymentMethodPicker, { useChosenMethod, usePaymentMethods } from '../components/Payments/PaymentMethodPicker';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentLink } from '../components/Customer/BookingPaymentReturn';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';

@@ -360,7 +360,7 @@ Deno.test('a picked, enabled method goes straight to that method once; resume an
   const view = () => ({ id, state, totalFils: 5000, holdUntil: new Date(Date.now() + 7 * 60000).toISOString() });
   const enabled = ['KNET', 'CARD'];
   const adapter = myfatoorahBooking({ token: 'test-only',
-    methods: { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) },
+    methods: { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), allows: (c: any) => Promise.resolve(enabled.includes(c)), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) },
     rpc: async (action) => {
       if (action === 'start' || action === 'approval-checkout') return { ...view(), create: state === 'creating' };
       if (action === 'claim-create') { if (claimed) return false; claimed = true; return true; }

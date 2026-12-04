@@ -4066,10 +4066,9 @@
       "BILLING_CODE_UNAVAILABLE": "This discount code is unavailable for this checkout.",
       "BILLING_CODE_USED": "This discount code has already been used.",
       "MYFATOORAH_ZERO_TOTAL": "This sandbox checkout requires a positive total.",
-      "MYFATOORAH_INVALID": "Choose a valid term and enough barber places for your active barbers."
+      "MYFATOORAH_INVALID": "Choose a valid term and enough barber places for your active barbers.",
+      "MYFATOORAH_METHOD_DISABLED": "This payment method is not available right now. Choose another one."
     },
-    "paymentMethod": "Payment method",
-    "card": "Credit or debit card",
     "declined": "Payment declined. You can try again.",
     "cancelled": "Payment was cancelled. You can try again using the same checkout."
   },

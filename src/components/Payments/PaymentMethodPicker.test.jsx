@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18next from 'i18next';
 import en from '../../i18n/locales/en.json';
-import PaymentMethodPicker, { applePayAvailable, useChosenMethod, usePaymentMethods } from './PaymentMethodPicker';
+import PaymentMethodPicker, { PaymentCard, ProviderOptions, applePayAvailable, useChosenMethod, usePaymentMethods } from './PaymentMethodPicker';
 
 const names = en.customerBooking.onlinePayment.methods;
 let i18n;
@@ -71,4 +71,33 @@ it('renders nothing and chooses nothing when the list fails, is malformed or is 
   const unused = vi.fn(() => Promise.resolve(['KNET']));
   render(<Harness load={unused} enabled={false} />);
   expect(unused).not.toHaveBeenCalled();
+});
+
+it('shares one loading, rows and fallback behaviour for cards that mix providers with other rows', () => {
+  const list = [{ code: 'KNET', currency: 'KWD' }, { code: 'CARD', currency: 'KWD' }];
+  const select = vi.fn();
+  const fallback = { id: 'online', onSelect: vi.fn() };
+  const view = status => <I18nextProvider i18n={i18n}><PaymentCard name="pay">
+    <ProviderOptions methods={status === 'ready' ? list : []} status={status} name="pay" value="CARD" onSelect={select} fallback={fallback} />
+  </PaymentCard></I18nextProvider>;
+  const { rerender } = render(view('loading'));
+  expect(screen.getByRole('status')).toHaveTextContent(en.customerBooking.onlinePayment.methodsLoading);
+  expect(screen.queryByRole('radio')).toBeNull();
+  rerender(view('ready'));
+  expect(screen.getByLabelText(names.CARD)).toBeChecked();
+  fireEvent.click(screen.getByLabelText(names.KNET));
+  expect(select).toHaveBeenCalledWith('KNET');
+  rerender(view('unavailable'));
+  expect(screen.getAllByRole('radio').map(radio => radio.value)).toEqual(['online']);
+  expect(screen.getByText(en.customerBooking.onlinePayment.methodsUnavailable)).toBeInTheDocument();
+});
+
+it('shows the loading or unavailable line in place of an empty card when given a status', () => {
+  const view = status => <I18nextProvider i18n={i18n}><PaymentMethodPicker methods={[]} value="" onChange={() => {}} status={status} /></I18nextProvider>;
+  const { rerender, container } = render(view('loading'));
+  expect(screen.getByRole('status')).toHaveTextContent(en.customerBooking.onlinePayment.methodsLoading);
+  rerender(view('unavailable'));
+  expect(screen.getByRole('status')).toHaveTextContent(en.customerBooking.onlinePayment.methodsUnavailable);
+  rerender(view('idle'));
+  expect(container).toBeEmptyDOMElement();
 });
