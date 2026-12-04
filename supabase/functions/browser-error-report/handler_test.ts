@@ -145,6 +145,7 @@ Deno.test('the Live relay refuses a missing, empty, null or different Origin for
       const request = new Request(url, { method, headers, ...(method === 'POST' ? { body: envelope([eventItem()]) } : {}) });
       const response = await handler(request);
       assert(response.status === 403, `${method} with Origin ${JSON.stringify(origin)} answered ${response.status}`);
+      assert(response.headers.get('access-control-allow-origin') === appUrl && response.headers.get('cache-control') === 'no-store', '403 keeps fixed CORS and no-store headers');
       assert(!request.bodyUsed, `${method} with Origin ${JSON.stringify(origin)} read the body`);
     }
   }
@@ -160,8 +161,13 @@ Deno.test('the Live relay refuses a missing, empty, null or different Origin for
 
 Deno.test('a switched-off relay still answers 404 with its headers, whatever the Origin', async () => {
   const handler = createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn: '' });
+  const rec = recorder();
+  const off = createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn: '', send: rec.send });
   for (const headers of [{}, { origin: appUrl }, { origin: 'https://evil.example.com' }] as Record<string, string>[]) {
-    const response = await handler(new Request('https://api.example.com/functions/v1/browser-error-report', { method: 'OPTIONS', headers }));
-    assert(response.status === 404 && response.headers.get('cache-control') === 'no-store' && response.headers.get('access-control-allow-origin') === appUrl, 'off answers 404 with headers');
+    for (const method of ['OPTIONS', 'POST']) {
+      const response = await off(new Request('https://api.example.com/functions/v1/browser-error-report', { method, headers, ...(method === 'POST' ? { body: envelope([eventItem()]) } : {}) }));
+      assert(response.status === 404 && response.headers.get('cache-control') === 'no-store' && response.headers.get('access-control-allow-origin') === appUrl, 'off answers 404 with headers');
+    }
   }
+  assert(Number(rec.sent.length) === 0 && handler !== off, 'off relay never sends');
 });

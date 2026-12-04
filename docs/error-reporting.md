@@ -105,7 +105,9 @@ shared booking link views. On hosted Test it is deployed but always answers
 websites out because browsers set `Origin` themselves, but a script outside a
 browser can send any `Origin` it likes, so it is not authentication: the
 project check, the size limit, and Sentry's spike protection and quota are the
-backstop against abuse. It is not wrapped in Function error reporting, so it cannot
+backstop against abuse. Only the single configured `APP_URL` origin can
+report: if Live is ever served from a second host (for example www and the bare
+domain), that host's reports get 403 until the relay is changed. It is not wrapped in Function error reporting, so it cannot
 report itself in a loop.
 
 A missing or malformed DSN turns reporting off; it never stops the site or a
