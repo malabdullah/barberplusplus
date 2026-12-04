@@ -28,6 +28,7 @@ import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDa
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import { walletAmountFils, walletRpc } from '../services/bWallet.service';
 import { BookingPaymentReturn, clearPendingPayment, onlinePaymentLink, pendingPaymentKey, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
+import PaymentMethodPicker, { useChosenMethod, usePaymentMethods } from '../components/Customer/PaymentMethodPicker';
 import './CustomerBooking.css';
 
 const EMPTY_CATALOG = { branches: [], barbers: [], services: [] };
@@ -459,7 +460,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
         try { savePendingPayment(capability); }
         catch { throw new Error('UPAYMENTS_CHECK_UNAVAILABLE'); }
         try {
-          const { attempt } = await customerBookingService.startOnlinePayment(booking, capability, canUseWallet && customer ? selectedWalletFils : undefined);
+          const { attempt } = await customerBookingService.startOnlinePayment(booking, capability,
+            canUseWallet && customer ? selectedWalletFils : undefined, cardPart && (customer || guest) ? onlineMethod || undefined : undefined);
           const link = onlinePaymentLink(attempt?.checkoutUrl);
           if (link) window.location.assign(link);
           else navigate('/book?payment=return', { replace: true });
@@ -497,6 +499,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const canPayOnline = onlinePaymentsEnabled && onlineAvailable && !confirmationRequired && Boolean(time)
     && Date.parse(`${date}T${time}:00+03:00`) > Date.now() + 8 * 60_000;
   const customerId = customer?.id;
+  const offeredMethods = usePaymentMethods(customerBookingService.onlinePaymentMethods, canPayOnline && panel === 'details');
+  const [onlineMethod, setOnlineMethod] = useChosenMethod(offeredMethods);
   useEffect(() => {
     if (!onlinePaymentsEnabled || !walletAvailable || panel !== 'details' || !customerId) return;
     let active = true;
@@ -525,6 +529,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
   const requestOnlineApproval = canRequestOnlineApproval && paymentMethod === 'after-approval';
   const paymentUnavailable = onlineOnly && !payOnline && !requestOnlineApproval;
   const selectedWalletFils = paymentMethod === 'wallet' ? totalFils : paymentMethod === 'split' ? splitFils : 0;
+  // Part of the price goes through MyFatoorah, so a method can be picked.
+  const cardPart = payOnline && (paymentMethod === 'online' || (paymentMethod === 'split' && splitWallet));
   const canContinue = panel === 'city' ? Boolean(city) : panel === 'shop' ? Boolean(branch) : panel === 'barber' ? Boolean(barber) : panel === 'services' ? Boolean(selectedServices.length && !packagesLoading && !packageInvalid) : appointmentReady && !accountLoading && (!finalDetails || Boolean(customer) || guest);
   const phoneCheckPending = accountPhoneKey && accountPhoneCheck?.key !== accountPhoneKey;
   const showPhoneVerification = Boolean(customer) && phoneConfig && !verification
@@ -704,6 +710,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                     card: new Intl.NumberFormat(i18n.language, {style:'currency',currency:'KWD'}).format((totalFils-splitFils)/1000),
                   })}</p>}
                 </div>}
+                {cardPart && (customer || guest) && <PaymentMethodPicker methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod} disabled={busy} />}
               </>}
           </BookingSection>
         </>}

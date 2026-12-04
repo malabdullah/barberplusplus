@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
-import { walletAmountFils, walletRpc, walletTopupState } from '../services/bWallet.service';
+import { walletAmountFils, walletRpc, walletTopupMethods, walletTopupState } from '../services/bWallet.service';
+import PaymentMethodPicker, { useChosenMethod, usePaymentMethods } from '../components/Customer/PaymentMethodPicker';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentLink } from '../components/Customer/BookingPaymentReturn';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
@@ -26,6 +27,9 @@ function Wallet({ owner }) {
   const [refresh, setRefresh] = useState(0);
   const request = useRef(null);
   const running = useRef(false);
+  const canTopUp = Boolean(summary?.acceptPayments) && onlinePaymentsEnabled && !serverPaused;
+  const offeredMethods = usePaymentMethods(walletTopupMethods, canTopUp);
+  const [onlineMethod, setOnlineMethod] = useChosenMethod(offeredMethods);
   useEffect(() => {
     let live = true;
     const id = (() => { try { return sessionStorage.getItem(storageKey); } catch { return null; } })();
@@ -71,7 +75,8 @@ function Wallet({ owner }) {
     try {
       if (request.current?.amountFils !== amountFils) request.current = { amountFils, id: crypto.randomUUID() };
       try { sessionStorage.setItem(storageKey, request.current.id); } catch { /* storage unavailable */ }
-      const { topup: result, paused } = await walletTopupState('start', { ...request.current, language: i18n.language });
+      const { topup: result, paused } = await walletTopupState('start', { ...request.current, language: i18n.language,
+        ...(onlineMethod ? { paymentMethod: onlineMethod } : {}) });
       setServerPaused(paused);
       try { sessionStorage.setItem(storageKey, result.id); } catch { /* storage unavailable */ }
       setTopup(result);
@@ -124,6 +129,7 @@ function Wallet({ owner }) {
           <div><label className="cb-field-label" htmlFor="wallet-amount">{tr('amount')}</label>
             <input id="wallet-amount" className="cb-input" inputMode="decimal" maxLength={10} value={amount}
               onChange={event => setAmount(event.target.value)} required /></div>
+          <PaymentMethodPicker methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod} disabled={busy} name="topup-method" />
           <button className="cb-primary" disabled={busy} type="submit">{tr('continue')}</button>
         </form>
         <p className="cb-helper">{tr('newExpiry', { count: summary.expiryMonths })}</p>

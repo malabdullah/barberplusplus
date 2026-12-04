@@ -5,6 +5,7 @@ import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { walletAmountFils, walletBooking, walletRpc } from '../services/bWallet.service';
 import { customerBookingService } from '../services/customerBooking.service';
 import { clearPendingPayment, onlinePaymentLink, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
+import PaymentMethodPicker, { useChosenMethod, usePaymentMethods } from '../components/Customer/PaymentMethodPicker';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import './CustomerBooking.css';
@@ -69,6 +70,10 @@ function PayApproved({ id }) {
   const chooseSplit = balance>0 && total>1;
   const splitFils = walletAmountFils(splitAmount);
   const validSplit = splitFils>0 && splitFils<total && splitFils<=balance;
+  const offeredMethods = usePaymentMethods(customerBookingService.onlinePaymentMethods, Boolean(detail) && onlinePaymentsEnabled && !expired && !waiting);
+  const [onlineMethod, setOnlineMethod] = useChosenMethod(offeredMethods);
+  // Part of the price goes through MyFatoorah, so a method can be picked.
+  const cardPart = tender === 'gateway' || (tender === 'split' && chooseSplit);
 
   async function pay(event) {
     event.preventDefault();
@@ -78,7 +83,8 @@ function PayApproved({ id }) {
       const amount = tender === 'wallet' && chooseAll ? total : tender === 'split' && chooseSplit ? splitFils : 0;
       if (intent.current?.amount !== amount) intent.current = { amount, key: crypto.randomUUID() };
       savePendingPayment(intent.current.key);
-      const { attempt } = await customerBookingService.payApproved(id, amount, intent.current.key, i18n.language);
+      const { attempt } = await customerBookingService.payApproved(id, amount, intent.current.key, i18n.language,
+        cardPart && amount < total ? onlineMethod || undefined : undefined);
       setRefused(0);
       const link = onlinePaymentLink(attempt?.checkoutUrl);
       if (link) { window.location.assign(link); return; }
@@ -116,6 +122,7 @@ function PayApproved({ id }) {
           <input className="cb-input" id="approved-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
           {validSplit && <p className="cb-helper">{tr('split',{wallet:money(splitFils),card:money(total-splitFils)})}</p>}
         </div>}
+        {cardPart && <PaymentMethodPicker methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod} disabled={busy} name="approved-method" />}
         <button className="cb-primary" type="submit" disabled={busy || tender==='split' && !validSplit}>{tr('payNow')}</button>
       </form>
     </section> : !error && <p role="status">{tr('loading')}</p>}

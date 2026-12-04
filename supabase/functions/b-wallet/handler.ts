@@ -2,6 +2,7 @@ import { nativeWalletReturnUrl, requestsNativeWallet } from '../_shared/native-w
 import { bodyText } from '../_shared/body-text.ts';
 import { checkoutUrl, fils, invoiceClosed } from '../myfatoorah-subscription/handler.ts';
 import { sandboxApi, sandboxProject, sandboxSite } from '../_shared/payment-controls.ts';
+import { methodFields, parsePaymentChoice, type PaymentChoice, type PaymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 
 export const walletProject = sandboxProject;
 export const walletSite = sandboxSite;
@@ -21,6 +22,8 @@ type Config = {
   allows: (req: Request) => Promise<boolean>;
   identify: (token: string) => Promise<Identity | null>;
   rpc: (action: string, id: string | null, data: Data) => Promise<unknown>;
+  // The customer's chosen payment method is honoured only when enabled here.
+  methods?: PaymentMethodCatalog;
 };
 
 function withoutCheckout(topup: Topup | null) {
@@ -81,13 +84,16 @@ export function createWalletHandler(config: Config) {
       order_id: sessionId, amount_fils: expected, currency: 'KWD' });
   }
 
-  async function start(id: string, amount: number, identity: Identity, language: string, native: boolean) {
+  // A choice applies only when this request creates the invoice; a retry of
+  // the same top-up keeps its existing invoice and method.
+  async function start(id: string, amount: number, identity: Identity, language: string, native: boolean, choice: PaymentChoice | null) {
     const topup = await config.rpc('start', id, { ...identity, amount_fils: amount }) as Topup;
     if (!topup.create) return topup;
     try {
+      const method = config.methods && !native ? await config.methods.resolve(choice) : null;
       const r = await request('POST', 'payments', {
         Order: { Amount: Number(topup.amountFils) / 1000, Currency: 'KWD', ExternalIdentifier: topup.id },
-        DisplayPaymentMethods: ['knet', 'card'], PaymentExpiry: new Date(Date.now() + 5 * 60000).toISOString(),
+        ...methodFields(method), PaymentExpiry: new Date(Date.now() + 5 * 60000).toISOString(),
         NotificationOption: 'LINK', OperationType: 'PAY', Language: language === 'ar' ? 'AR' : 'EN',
         IntegrationUrls: { Redirection: native ? nativeWalletReturnUrl : returnUrl },
       }, 'barber-test-topup-' + topup.id);
@@ -128,6 +134,10 @@ export function createWalletHandler(config: Config) {
         const latest = await config.rpc('latest', null, identity) as Topup | null;
         return json(200, config.acceptsNew === true ? { topup: latest, acceptsNew: true } : { topup: withoutCheckout(latest), acceptsNew: false });
       }
+      if (body?.action === 'methods') {
+        // Enabled methods to offer on the website; none while top-ups are paused.
+        return json(200, { methods: config.acceptsNew === true && config.methods && !requestsNativeWallet(req) ? await config.methods.list() : [] });
+      }
       if (typeof body?.id !== 'string' || !uuid.test(body.id)) return json(400, { error: 'WALLET_INVALID' });
       if (body.action === 'check') {
         const topup = await config.rpc('read', body.id, identity) as Topup | null;
@@ -147,7 +157,9 @@ export function createWalletHandler(config: Config) {
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });
       }
-      return json(200, { topup: await start(body.id, body.amountFils, identity, body.language === 'ar' ? 'ar' : 'en', requestsNativeWallet(req)), acceptsNew: true });
+      const choice = parsePaymentChoice(body.paymentMethod);
+      if (choice === undefined) return json(400, { error: 'WALLET_INVALID' });
+      return json(200, { topup: await start(body.id, body.amountFils, identity, body.language === 'ar' ? 'ar' : 'en', requestsNativeWallet(req), choice), acceptsNew: true });
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : '';
       if (['WALLET_FORBIDDEN','WALLET_DISABLED'].includes(message)) return json(403, { error: message });

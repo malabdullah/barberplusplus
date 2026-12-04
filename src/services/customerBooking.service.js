@@ -73,9 +73,16 @@ export const customerBookingService = {
   requestCode: data => request('request-code', data),
   verifyCode: data => request('verify-code', data),
   requestPaidApproval: data => request('online-request-approval', data),
-  payApproved: (bookingId, walletFils, capability, language) =>
-    request('online-approval-checkout', { bookingId, walletFils, capability, language }),
-  startOnlinePayment: (data, capability, walletFils) => request('online-start', { ...data, capability, walletFils }),
+  payApproved: (bookingId, walletFils, capability, language, paymentMethod) =>
+    request('online-approval-checkout', { bookingId, walletFils, capability, language, ...(paymentMethod ? { paymentMethod } : {}) }),
+  startOnlinePayment: (data, capability, walletFils, paymentMethod) =>
+    request('online-start', { ...data, capability, walletFils, ...(paymentMethod ? { paymentMethod } : {}) }),
+  // MyFatoorah methods the customer may pick here; empty means the choice is
+  // made on MyFatoorah's own page, as before.
+  async onlinePaymentMethods() {
+    const { methods } = await request('online-payment-methods');
+    return Array.isArray(methods) ? methods : [];
+  },
   async checkOnlinePayment(capability) {
     const result = await request('online-check', { capability });
     return { ...result, receipt: result.receipt ? mapReceipt(result.receipt) : null };

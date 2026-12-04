@@ -1617,7 +1617,14 @@
       "missing": "We couldn’t find a payment in this browser tab.",
       "resume": "Resume payment",
       "checkAgain": "Check payment status",
-      "back": "Back to booking"
+      "back": "Back to booking",
+      "payWith": "Pay with",
+      "methods": {
+        "KNET": "KNET",
+        "CARD": "Visa / Mastercard",
+        "APPLE_PAY": "Apple Pay",
+        "GOOGLE_PAY": "Google Pay"
+      }
     },
     "payAtShop": "Pay at the shop",
     "paymentHint": "No online payment is required for this booking.",

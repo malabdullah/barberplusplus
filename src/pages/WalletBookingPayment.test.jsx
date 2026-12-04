@@ -8,14 +8,15 @@ import en from '../i18n/locales/en.json';
 
 const runtime = vi.hoisted(() => ({ onlinePaymentsEnabled: true }));
 vi.mock('../lib/runtimeConfig', () => runtime);
-const wallet = vi.hoisted(() => ({ view: vi.fn(), pay: vi.fn() }));
+const wallet = vi.hoisted(() => ({ view: vi.fn(), pay: vi.fn(), methods: vi.fn() }));
 vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: { id: 'c1' }, loading: false }) }));
 vi.mock('../services/bWallet.service', () => ({
   walletAmountFils: () => null,
   walletBooking: (...args) => wallet.view(...args),
   walletRpc: () => Promise.resolve({ balanceFils: '0' }),
 }));
-vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { payApproved: (...args) => wallet.pay(...args) } }));
+vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { payApproved: (...args) => wallet.pay(...args),
+  onlinePaymentMethods: () => wallet.methods() } }));
 vi.mock('../components/Customer/BookingPaymentReturn', () => ({
   clearPendingPayment: vi.fn(), savePendingPayment: vi.fn(), onlinePaymentLink: () => '',
 }));
@@ -28,7 +29,7 @@ const view = extra => ({ state: 'awaiting_payment', payBy: future(), totalFils: 
 const text = en.bWallet;
 let i18n;
 beforeEach(async () => {
-  runtime.onlinePaymentsEnabled = true; wallet.view.mockReset(); wallet.pay.mockReset();
+  runtime.onlinePaymentsEnabled = true; wallet.view.mockReset(); wallet.pay.mockReset(); wallet.methods.mockReset(); wallet.methods.mockResolvedValue([]);
   i18n = i18next.createInstance(); await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -99,4 +100,14 @@ it('shows a released booking as expired', async () => {
   wallet.view.mockResolvedValue(view({ state: 'expired', payBy: past() }));
   mount();
   expect(await screen.findByText(text.holdExpired)).toBeInTheDocument();
+});
+
+it('sends the picked MyFatoorah method with a pay-after-approval card payment', async () => {
+  wallet.view.mockResolvedValue(view());
+  wallet.methods.mockResolvedValue(['KNET', 'CARD']);
+  wallet.pay.mockResolvedValue({ attempt: null });
+  mount();
+  fireEvent.click(await screen.findByLabelText(en.customerBooking.onlinePayment.methods.CARD));
+  fireEvent.click(screen.getByRole('button', { name: text.payNow }));
+  await vi.waitFor(() => expect(wallet.pay).toHaveBeenCalledWith(booking, 0, expect.any(String), 'en', 'CARD'));
 });

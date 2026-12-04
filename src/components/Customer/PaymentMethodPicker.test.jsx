@@ -1,0 +1,56 @@
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
+import i18next from 'i18next';
+import en from '../../i18n/locales/en.json';
+import PaymentMethodPicker, { applePayAvailable, useChosenMethod, usePaymentMethods } from './PaymentMethodPicker';
+
+const names = en.customerBooking.onlinePayment.methods;
+let i18n;
+beforeEach(async () => {
+  i18n = i18next.createInstance(); await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
+});
+afterEach(() => { cleanup(); delete window.ApplePaySession; });
+
+function Harness({ load, enabled = true, onPick = () => {} }) {
+  const methods = usePaymentMethods(load, enabled);
+  const [value, setValue] = useChosenMethod(methods);
+  return <I18nextProvider i18n={i18n}>
+    <PaymentMethodPicker methods={methods} value={value} onChange={method => { setValue(method); onPick(method); }} />
+    <output>{value || 'none'}</output>
+  </I18nextProvider>;
+}
+
+it('defaults to the first offered method and follows the customer pick', async () => {
+  const pick = vi.fn();
+  render(<Harness load={() => Promise.resolve(['KNET', 'CARD', 'GOOGLE_PAY'])} onPick={pick} />);
+  expect(await screen.findByLabelText(names.KNET)).toBeChecked();
+  fireEvent.click(screen.getByLabelText(names.GOOGLE_PAY));
+  expect(pick).toHaveBeenCalledWith('GOOGLE_PAY');
+  expect(screen.getByText('GOOGLE_PAY')).toBeInTheDocument();
+});
+
+it('offers Apple Pay only where the browser can use it', async () => {
+  window.ApplePaySession = { canMakePayments: () => true };
+  expect(applePayAvailable()).toBe(true);
+  render(<Harness load={() => Promise.resolve(['APPLE_PAY', 'KNET'])} />);
+  expect(await screen.findByLabelText(names.APPLE_PAY)).toBeInTheDocument();
+  window.ApplePaySession = { canMakePayments: () => { throw new Error('insecure'); } };
+  expect(applePayAvailable()).toBe(false);
+});
+
+it('renders nothing and chooses nothing when the list fails, is malformed or is not wanted', async () => {
+  const load = vi.fn(() => Promise.reject(new Error('down')));
+  const { unmount } = render(<Harness load={load} />);
+  await vi.waitFor(() => expect(load).toHaveBeenCalled());
+  expect(screen.queryByRole('radio')).toBeNull(); expect(screen.getByText('none')).toBeInTheDocument();
+  unmount();
+  render(<Harness load={() => Promise.resolve({ methods: 'KNET' })} />);
+  await Promise.resolve();
+  expect(screen.queryByRole('radio')).toBeNull();
+  cleanup();
+  const unused = vi.fn(() => Promise.resolve(['KNET']));
+  render(<Harness load={unused} enabled={false} />);
+  expect(unused).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { strict } from 'node:assert';
 import { createCustomerBookingHandler } from './handler.ts';
 const assert = (condition: unknown, message = 'Assertion failed') => { if (!condition) throw Error(message); };
 const make = (overrides = {}) => createCustomerBookingHandler({ environment: 'test', appUrl: 'http://localhost:5173', publicUrl: 'http://127.0.0.1:55321', secret: 'local-test-secret-which-is-over-thirty-two-characters', catalog: async () => ({ branches: [] }), booking: async (_action, data) => ({ id: data.id, price: 5 }), ...overrides });
@@ -411,7 +412,7 @@ Deno.test('Live ignores the Test website marker: no online payment action exists
     booking: async (action: string, data: Record<string, unknown>) => { actions.push(action); return { id: data.id, price: 5 }; } });
   const call = (body: unknown) => handler(new Request(appUrl, { method: 'POST',
     headers: { Origin: appUrl, 'x-barber-test-web': '1', 'x-barber-native-wallet': '1' }, body: JSON.stringify(body) }));
-  for (const action of ['online-start', 'online-check', 'online-request-approval', 'online-approval-checkout']) {
+  for (const action of ['online-start', 'online-check', 'online-request-approval', 'online-approval-checkout', 'online-payment-methods']) {
     const response = await call({ action, ...selection, capability: '22222222-2222-4222-8222-222222222222', bookingId: selection.branchId, walletFils: 0 });
     assert(response.status === 404, action);
   }
@@ -464,4 +465,33 @@ Deno.test('without a pause an online-only shop keeps its own message', async () 
   const { verification } = await (await call({ action: 'guest-proof', name: 'Guest Customer', phone: '50000099', countryCode: '+965' })).json();
   const booked = await call({ action: 'book', ...selection, verification });
   assert(JSON.stringify(await booked.json()) === JSON.stringify({ error: 'SHOP_PAYMENT_CHANGED' }));
+});
+
+Deno.test('the website lists enabled methods and passes a valid pick; native and malformed picks never reach MyFatoorah', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
+  const picks: unknown[] = []; const approvals: unknown[] = [];
+  const pilot = { slots: async () => ({}), check: async () => null, methods: async () => ['KNET', 'CARD'] as any,
+    start: async (_d: unknown, _c: string, _w?: number, _n?: boolean, choice?: unknown) => { picks.push(choice); return { id: 'a', state: 'pending' }; },
+    approvalCheckout: async (..._args: unknown[]) => { approvals.push(_args[6]); return { id: 'a', state: 'pending' }; } };
+  const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey: gate,
+    shopPaymentPolicy: true, websitePaymentPilot: pilot, paymentPilot: { ...pilot, methods: undefined },
+    customer: async () => ({ id: '33333333-3333-4333-8333-333333333333', session_id: '44444444-4444-4444-8444-444444444444' }) } as any);
+  const call = (body: unknown, web = true) => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-cloud-test-key': gate, ...(web ? { 'x-barber-test-web': '1' } : {}), Authorization: 'Bearer customer' },
+    body: JSON.stringify(body) }));
+  strict.deepEqual(await (await call({ action: 'online-payment-methods' })).json(), { methods: ['KNET', 'CARD'] });
+  strict.equal((await call({ action: 'online-payment-methods' }, false)).status, 404);
+  const { verification } = await (await call({ action: 'guest-proof', name: 'Guest Customer', phone: '50000099', countryCode: '+965' })).json();
+  const capability = '22222222-2222-4222-8222-222222222222';
+  strict.equal((await call({ action: 'online-start', ...selection, capability, verification, paymentMethod: 'CARD' })).status, 200);
+  strict.equal((await call({ action: 'online-start', ...selection, capability, verification })).status, 200);
+  for (const bad of ['AMEX', 'knet', 7, ['KNET']]) {
+    const response = await call({ action: 'online-start', ...selection, capability, verification, paymentMethod: bad });
+    strict.equal(response.status, 400);
+    strict.deepEqual(await response.json(), { error: 'PAYMENT_METHOD_INVALID' });
+  }
+  strict.deepEqual(picks, ['CARD', null]);
+  const approval = await call({ action: 'online-approval-checkout', bookingId: capability, capability, walletFils: 0, paymentMethod: 'KNET' });
+  strict.equal(approval.status, 200);
+  strict.deepEqual(approvals, ['KNET']);
 });
