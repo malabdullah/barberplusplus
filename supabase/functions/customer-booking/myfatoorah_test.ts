@@ -81,10 +81,17 @@ Deno.test('unopened invoice is pending and a foreign checkout origin is refused'
   const bad = fixture({ url: 'https://evil.example/pay' });
   await assert.rejects(() => bad.adapter.start({ id }, capability));
 });
-Deno.test('MyFatoorah adapter still refuses native checkout until the apps move', async () => {
-  const f = fixture();
-  await assert.rejects(() => f.adapter.start({ id }, capability, 0, true));
-  assert.equal(f.calls.length, 0);
+Deno.test('native Test checkout returns to the fixed app link; the website keeps its own return', async () => {
+  const native = fixture(); await native.adapter.start({ id, language: 'ar' }, capability, 0, true);
+  const nativeBody = JSON.parse(native.calls.find(c => c.options?.method === 'POST').options.body);
+  assert.equal(nativeBody.IntegrationUrls.Redirection, 'https://barber-open-test.alabdullah-cs.workers.dev/payments/provider-return');
+  assert.equal(nativeBody.Language, 'AR');
+  const web = fixture(); await web.adapter.start({ id }, capability, 0, false);
+  const webBody = JSON.parse(web.calls.find(c => c.options?.method === 'POST').options.body);
+  assert.match(webBody.IntegrationUrls.Redirection, /\/book\?payment=return$/);
+  // A foreign checkout origin is refused for the app as well.
+  const bad = fixture({ url: 'https://evil.example/pay' });
+  await assert.rejects(() => bad.adapter.start({ id }, capability, 0, true));
 });
 function walletFixture(walletFils: number) {
   const calls: any[] = []; let state = 'creating';
@@ -378,7 +385,6 @@ Deno.test('a picked, enabled method goes straight to that method once; resume an
   assert.equal(creates[0].PaymentMethod, 'CARD');
   assert.equal(creates[0].DisplayPaymentMethods, undefined);
   assert.deepEqual((await adapter.methods()).map((m: any) => m.code), ['KNET', 'CARD']);
-  await assert.rejects(adapter.start({ id }, capability, undefined, true, 'KNET'), /NOT_AVAILABLE/);
   // A method switched off at MyFatoorah falls back to the hosted choice.
   state = 'creating'; claimed = false;
   await adapter.approvalCheckout(id, capability, 0, {}, 'en', false, 'APPLE_PAY');
@@ -388,8 +394,22 @@ Deno.test('a picked, enabled method goes straight to that method once; resume an
   assert.deepEqual(await web.methods(), [], 'no picker while payments are paused');
   const live = websiteBookingPayments(adapter, () => Promise.resolve({}), true);
   state = 'creating'; claimed = false;
-  await live.start({ id, language: 'en' }, capability, 1000, true, 'KNET');
-  assert.equal(creates[2].PaymentMethod, 'KNET', 'website wrapper never passes the native flag');
+  await live.start({ id, language: 'en' }, capability, 1000, false, 'KNET');
+  assert.equal(creates[2].PaymentMethod, 'KNET');
+  assert.match(creates[2].IntegrationUrls.Redirection, /\/book\?payment=return$/);
+  // A native Test app picks the same way; only its return address differs.
+  state = 'creating'; claimed = false;
+  await live.start({ id, language: 'en' }, capability, 1000, true, 'CARD');
+  assert.equal(creates[3].PaymentMethod, 'CARD');
+  assert.equal(creates[3].IntegrationUrls.Redirection, 'https://barber-open-test.alabdullah-cs.workers.dev/payments/provider-return');
+  state = 'creating'; claimed = false;
+  await live.approvalCheckout(id, capability, 0, {}, 'en', true, 'KNET');
+  assert.equal(creates[4].PaymentMethod, 'KNET');
+  assert.equal(creates[4].IntegrationUrls.Redirection, 'https://barber-open-test.alabdullah-cs.workers.dev/payments/provider-return');
+  // Paused: a native start never creates a new invoice either.
+  const before = creates.length; state = 'creating'; claimed = false;
+  await web.start({ id, language: 'en' }, capability, 0, true, 'KNET');
+  assert.equal(creates.length, before);
 });
 Deno.test('without a method catalog the hosted page keeps offering KNET and card', async () => {
   const f = fixture();

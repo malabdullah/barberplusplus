@@ -186,8 +186,8 @@ Deno.test('top-up methods: listed only while accepting, an enabled pick goes str
       creates++; posts.push(JSON.parse(String(init?.body)));
       return Promise.resolve(Response.json({ IsSuccess: true, Data: { InvoiceId: invoice, PaymentURL: 'https://demo.myfatoorah.com/KWT/ie/topup' } }));
     } });
-  const call = (handler: ReturnType<typeof make>, body: Data, native = false) => handler(new Request(walletSite, { method: 'POST',
-    headers: { Authorization: 'Bearer signed-in', ...(native ? { 'x-barber-native-wallet': '1' } : {}) }, body: JSON.stringify(body) }));
+  const call = (handler: ReturnType<typeof make>, body: Data, native: boolean | string = false) => handler(new Request(walletSite, { method: 'POST',
+    headers: { Authorization: 'Bearer signed-in', ...(native ? { 'x-barber-native-wallet': native === true ? '2' : native } : {}) }, body: JSON.stringify(body) }));
   const open = make(true);
   assert.deepEqual((await (await call(open, { action: 'methods' })).json()).methods.map((m: Data) => m.code), ['KNET', 'GOOGLE_PAY']);
   assert.deepEqual(await (await call(make(false), { action: 'methods' })).json(), { methods: [] });
@@ -200,4 +200,14 @@ Deno.test('top-up methods: listed only while accepting, an enabled pick goes str
     assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: bad })).status, 400);
   }
   assert.equal(creates, 2);
+  // Opted-in native Test apps get the same list and pick, returning to the app link.
+  assert.deepEqual((await (await call(open, { action: 'methods' }, true)).json()).methods.map((m: Data) => m.code), ['KNET', 'GOOGLE_PAY']);
+  assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: 'KNET' }, true)).status, 200);
+  assert.equal(posts[2].PaymentMethod, 'KNET');
+  assert.equal(posts[2].IntegrationUrls.Redirection, 'https://barber-open-test.alabdullah-cs.workers.dev/payments/provider-return');
+  assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: 'knet' }, true)).status, 400);
+  assert.equal(creates, 3);
+  // Earlier Test builds (marker '1') get no list; nobody gets one while top-ups are paused.
+  assert.deepEqual(await (await call(open, { action: 'methods' }, '1')).json(), { methods: [] });
+  assert.deepEqual(await (await call(make(false), { action: 'methods' }, true)).json(), { methods: [] });
 });

@@ -5,7 +5,10 @@ This contract is for Barber++ Test only. Its Supabase project is
 and gate. The gated website proxy forwards the explicit marker for these two
 functions. Ordinary web requests continue to receive the website marker.
 Requests to `customer-booking` and `b-wallet` opt in with
-`X-Barber-Native-Wallet: 1`. This is a compatibility marker. It does not replace
+`X-Barber-Native-Wallet: 2` (builds with MyFatoorah checkout and the payment
+method list, from 4 December 2026). Value `1` is kept for earlier installed Test
+builds: they get pay at the shop for bookings, no method list, and MyFatoorah's
+own page for top-ups. This is a compatibility marker. It does not replace
 the gate or the current customer's Supabase access token. Do not send the
 website marker, Test or Auth headers, or app credentials to the payment browser.
 
@@ -25,8 +28,47 @@ the same opted-in transport. A shop change can return
 Online payments in this first native version require a customer account.
 If cash is available, guests can still use it. For online-only shops the guest
 must sign in. Keep the selection during sign-in. A signed-in customer can choose
-a valid B-Wallet amount and pay the rest via UPayments. Shop managers control the
+a valid B-Wallet amount and pay the rest through MyFatoorah (the only gateway
+since 2 December 2026). Shop managers control the
 type of payment and barbers control whether approval is required.
+
+## Payment method list (4 December 2026)
+
+The apps show the same "Select payment method" list as the website: one
+full-width selectable row per option (radio, logo, name, currency), the chosen
+row highlighted in Barber++ gold, in this order: Pay at the shop (only when
+`pay_at_shop` is true), each listed MyFatoorah method, then B-Wallet and
+B-Wallet plus card when eligible. The button reads **Pay now** for an online
+row and **Confirm booking** for Pay at the shop.
+
+Build the list once per app as one reusable component and use it for booking
+checkout, pay-after-approval and B-Wallet top-up, so options, order and look
+stay the same everywhere. (Subscriptions are a manager website feature and are
+not in the customer apps.)
+
+- `customer-booking` action `online-payment-methods` (marker `2`, no
+  body fields) returns `{methods:[{code,currency,logo}]}`. `code` is one of
+  `KNET`, `CARD`, `APPLE_PAY`, `GOOGLE_PAY`; `logo` is a small
+  `data:image/...;base64` string or null (show the method name then). The list
+  is empty while new payments are paused. Ignore unknown codes; keep the
+  server's order. `b-wallet` action `methods` returns the same list for top-ups.
+- Hide `GOOGLE_PAY` on iOS and `APPLE_PAY` on Android. Show Apple Pay on iOS
+  only when the device can pay with Apple Pay and the checkout browser used
+  supports it (see the device notes in the native handoff).
+- Send the chosen code as `paymentMethod` on `online-start`,
+  `online-approval-checkout` and top-up `start`. A malformed value returns
+  400 `PAYMENT_METHOD_INVALID` (`WALLET_INVALID` for top-ups). A method not
+  enabled right now falls back to MyFatoorah's own choice page; never block on
+  the list. Omit the field to use MyFatoorah's own page, as older apps do.
+- An empty list never enables online payment by itself (it is empty during a
+  pause). Only when slots say `online_payment` is true and `payments_paused` is
+  absent (for top-ups: `acceptsNew` is true) and the list request failed or came
+  back empty, show one row "Pay online" that starts without `paymentMethod`.
+- The method only applies when the request creates the invoice. A retry with
+  the same booking `capability` (or top-up `id`) keeps the original invoice and
+  method, so the customer cannot switch method on that attempt until it ends.
+  That is why hiding Apple Pay or Google Pay where they cannot work matters: the
+  server cannot tell which browser the app will use.
 
 ## Booking routes
 
@@ -104,7 +146,8 @@ hold and the server can release an unpaid slot or refund a late capture.
 ## Return link and device checks
 
 Open only an HTTPS checkout returned by the Test server, on exactly
-`https://sandbox.upayments.com` with its sandbox `session_id` parameter.
+`https://demo.myfatoorah.com` (the MyFatoorah sandbox; the server already refuses
+any other origin). UPayments was removed on 2 December 2026.
 Let the external browser follow provider-controlled navigation, including KNET
 and Mastercard 3-D Secure. The provider returns to the public Test
 `https://barber-open-test.alabdullah-cs.workers.dev/payments/provider-return`.
@@ -124,7 +167,7 @@ checkout behavior.
 
 Use Test Fahaheel — Classic Cuts 01. Omar — Fahaheel 01 has been used for manual
 approval with Classic haircut (KD 5.000). Set the Test shop mode deliberately for
-each scenario and restore it after testing. Use only UPayments' published
-sandbox cards. Verify available payment options, a cancelled browser checkout,
+each scenario and restore it after testing. Use only MyFatoorah's published
+sandbox test cards. Verify available payment options, a cancelled browser checkout,
 payment after approval, a cold-start return, exact final booking state,
 wallet/split debits, and no duplicate submission on iOS and Android.

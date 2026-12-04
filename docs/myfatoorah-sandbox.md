@@ -107,8 +107,11 @@ pay at shop, online, or both using the existing Test payment settings. It is
 currently published, with both methods and Jassim's auto-confirmation enabled.
 
 The server chooses the gateway by the private shop allowlist; a customer cannot
-switch another shop's provider. Only the authenticated Test website uses the
-MyFatoorah adapter. Native and legacy clients keep the previous adapter.
+switch another shop's provider. The authenticated Test website and native Test
+apps that send opt-in marker `2` use the MyFatoorah adapter (native since
+4 December 2026, returning to the fixed app link). Earlier native Test builds
+(marker `1`) keep pay at the shop, and clients without a marker use the
+ordinary booking path with no online payment.
 
 The existing Test booking-attempt table is shared so every booking writer honors
 the same reservation locks. Each attempt has an explicit provider; MyFatoorah
@@ -160,7 +163,9 @@ Barber++ website, then goes straight to that method at MyFatoorah.
 - The choice applies only when that request creates the invoice. Resuming an
   attempt keeps its existing invoice and method; no second invoice is created.
 - Apple Pay is shown only where the browser reports `ApplePaySession`
-  support. Native app requests never send a method and are unchanged.
+  support. Opted-in native Test apps may list methods and send
+  a choice the same way (4 December 2026); apps that send none keep MyFatoorah's
+  own page. See `docs/native-b-wallet-test.md`.
   Subscription checkout already lets the manager choose KNET or card.
 - Amounts, idempotency keys, server-side verification, refunds and the sweep are
   unchanged. No database change.
