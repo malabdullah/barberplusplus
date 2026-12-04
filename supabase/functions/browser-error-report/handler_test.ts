@@ -135,12 +135,39 @@ Deno.test('the Live relay preflight allows the apikey header and exposes rate li
   }
 });
 
-Deno.test('a request without an Origin header still needs the right project', async () => {
+Deno.test('the Live relay refuses a missing, empty, null or different Origin for POST and OPTIONS before reading or sending', async () => {
   const rec = recorder();
   const handler = createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn, send: rec.send });
-  const bare = (body: string) => new Request('https://api.example.com/functions/v1/browser-error-report', { method: 'POST', body });
-  const wrong = await handler(bare(envelope([eventItem()], { dsn: 'https://ffffffffffffffffffffffffffffffff@o9.ingest.sentry.io/9' })));
-  assert(wrong.status === 403 && Number(rec.sent.length) === 0, 'other project refused');
-  const right = await handler(bare(envelope([eventItem()])));
-  assert(right.status === 200 && Number(rec.sent.length) === 1, 'own project accepted');
+  const url = 'https://api.example.com/functions/v1/browser-error-report';
+  for (const origin of [undefined, '', 'null', 'https://evil.example.com', `${appUrl}/`, 'http://app.example.com', 'https://app.example.com.evil.com']) {
+    for (const method of ['POST', 'OPTIONS']) {
+      const headers: Record<string, string> = origin === undefined ? {} : { origin };
+      const request = new Request(url, { method, headers, ...(method === 'POST' ? { body: envelope([eventItem()]) } : {}) });
+      const response = await handler(request);
+      assert(response.status === 403, `${method} with Origin ${JSON.stringify(origin)} answered ${response.status}`);
+      assert(response.headers.get('access-control-allow-origin') === appUrl && response.headers.get('cache-control') === 'no-store', '403 keeps fixed CORS and no-store headers');
+      assert(!request.bodyUsed, `${method} with Origin ${JSON.stringify(origin)} read the body`);
+    }
+  }
+  assert(Number(rec.sent.length) === 0, 'refused requests must never reach Sentry');
+  // The exact app origin still works for both methods, and the project check still applies.
+  const preflight = await handler(new Request(url, { method: 'OPTIONS', headers: { origin: appUrl, 'access-control-request-headers': 'apikey' } }));
+  assert(preflight.status === 204, 'exact-origin preflight allowed');
+  const wrongProject = await handler(post(envelope([eventItem()], { dsn: 'https://ffffffffffffffffffffffffffffffff@o9.ingest.sentry.io/9' })));
+  assert(wrongProject.status === 403 && Number(rec.sent.length) === 0, 'other project refused');
+  const accepted = await handler(post(envelope([eventItem()])));
+  assert(accepted.status === 200 && Number(rec.sent.length) === 1, 'exact origin and own project accepted');
+});
+
+Deno.test('a switched-off relay still answers 404 with its headers, whatever the Origin', async () => {
+  const handler = createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn: '' });
+  const rec = recorder();
+  const off = createBrowserErrorReportHandler({ environment: 'production', appUrl, dsn: '', send: rec.send });
+  for (const headers of [{}, { origin: appUrl }, { origin: 'https://evil.example.com' }] as Record<string, string>[]) {
+    for (const method of ['OPTIONS', 'POST']) {
+      const response = await off(new Request('https://api.example.com/functions/v1/browser-error-report', { method, headers, ...(method === 'POST' ? { body: envelope([eventItem()]) } : {}) }));
+      assert(response.status === 404 && response.headers.get('cache-control') === 'no-store' && response.headers.get('access-control-allow-origin') === appUrl, 'off answers 404 with headers');
+    }
+  }
+  assert(Number(rec.sent.length) === 0 && handler !== off, 'off relay never sends');
 });
