@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nextProvider } from 'react-i18next';
 import i18next from 'i18next';
@@ -9,11 +9,12 @@ import en from '../i18n/locales/en.json';
 const runtime = vi.hoisted(() => ({ onlinePaymentsEnabled: true }));
 vi.mock('../lib/runtimeConfig', () => runtime);
 const wallet = vi.hoisted(() => ({ view: vi.fn(), pay: vi.fn(), methods: vi.fn() }));
+const balance = vi.hoisted(() => ({ fils: '0' }));
 vi.mock('../context/CustomerAuthContext', () => ({ useCustomerAuth: () => ({ customer: { id: 'c1' }, loading: false }) }));
 vi.mock('../services/bWallet.service', () => ({
-  walletAmountFils: () => null,
+  walletAmountFils: value => { const m = /^(\d+)(?:\.(\d{1,3}))?$/.exec(String(value)); return m ? Number(m[1]) * 1000 + Number((m[2] || '').padEnd(3, '0')) : null; },
   walletBooking: (...args) => wallet.view(...args),
-  walletRpc: () => Promise.resolve({ balanceFils: '0' }),
+  walletRpc: () => Promise.resolve({ balanceFils: balance.fils }),
 }));
 vi.mock('../services/customerBooking.service', () => ({ customerBookingService: { payApproved: (...args) => wallet.pay(...args),
   onlinePaymentMethods: () => wallet.methods() } }));
@@ -29,7 +30,7 @@ const view = extra => ({ state: 'awaiting_payment', payBy: future(), totalFils: 
 const text = en.bWallet;
 let i18n;
 beforeEach(async () => {
-  runtime.onlinePaymentsEnabled = true; wallet.view.mockReset(); wallet.pay.mockReset(); wallet.methods.mockReset(); wallet.methods.mockResolvedValue([]);
+  runtime.onlinePaymentsEnabled = true; wallet.view.mockReset(); wallet.pay.mockReset(); wallet.methods.mockReset(); wallet.methods.mockResolvedValue([]); balance.fils = '0';
   i18n = i18next.createInstance(); await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -110,4 +111,23 @@ it('sends the picked MyFatoorah method with a pay-after-approval card payment', 
   fireEvent.click(await screen.findByLabelText(en.customerBooking.onlinePayment.methods.CARD));
   fireEvent.click(screen.getByRole('button', { name: text.payNow }));
   await vi.waitFor(() => expect(wallet.pay).toHaveBeenCalledWith(booking, 0, expect.any(String), 'en', 'CARD'));
+});
+
+it('lists provider methods, B-Wallet and split in one group, and a split pays the remainder with a chosen method', async () => {
+  wallet.view.mockResolvedValue(view());
+  wallet.methods.mockResolvedValue([{ code: 'KNET', currency: 'KWD', logo: null }, { code: 'CARD', currency: 'KWD', logo: null }]);
+  wallet.pay.mockResolvedValue({ attempt: null });
+  balance.fils = '2000';
+  mount();
+  const knet = await screen.findByRole('radio', { name: 'KNET' });
+  expect(knet).toBeChecked();
+  const group = screen.getByRole('group', { name: en.customerBooking.onlinePayment.selectTitle });
+  expect(group).toContainElement(screen.getByRole('radio', { name: text.splitChoice }));
+  expect(screen.queryByRole('radio', { name: text.walletOnly })).toBeNull(); // balance below the total
+  fireEvent.click(screen.getByRole('radio', { name: text.splitChoice }));
+  expect(knet).not.toBeChecked();
+  const remainder = await screen.findByRole('group', { name: /remaining/ });
+  fireEvent.click(within(remainder).getByRole('radio', { name: 'Visa / Mastercard' }));
+  fireEvent.click(screen.getByRole('button', { name: text.payNow }));
+  await vi.waitFor(() => expect(wallet.pay).toHaveBeenCalledWith(booking, 2000, expect.any(String), 'en', 'CARD'));
 });

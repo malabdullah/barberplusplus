@@ -1643,7 +1643,11 @@
         "GOOGLE_PAY": "Google Pay"
       },
       "selectTitle": "اختر طريقة الدفع",
-      "payNow": "ادفع الآن"
+      "payNow": "ادفع الآن",
+      "methodsLoading": "جارٍ تحميل طرق الدفع…",
+      "methodsUnavailable": "تعذّر تحميل طرق الدفع. ستختار طريقة الدفع في صفحة ماي فاتورة.",
+      "remainderTitle": "ادفع المبلغ المتبقي {{amount}} عبر",
+      "walletBalance": "الرصيد {{amount}}"
     },
     "payAtShop": "الدفع في الصالون",
     "paymentHint": "لا يلزم الدفع الإلكتروني لهذا الحجز.",

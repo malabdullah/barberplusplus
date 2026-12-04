@@ -174,3 +174,12 @@ so the Test Worker's image policy is unchanged; a missing logo shows a text badg
 
 Hosted Test verification of the real method list and of a direct KNET and card
 payment is pending; until then this is GitHub-only.
+
+One payment list, 4 December 2026 (owner request via Codex 032): booking review
+shows a single "Select payment method" group: Pay at the shop (only where the
+shop accepts it), each enabled provider method, and eligible B-Wallet and split
+rows. Pay at the shop keeps Confirm booking and never creates an invoice; a
+provider row uses Pay now. A split shows the remainder and its own provider
+choice. While the list loads, a loading line replaces the rows and Pay now waits;
+if it cannot load, one clearly labelled fallback row sends the customer to
+MyFatoorah's own page. The pay-after-approval page uses the same list.

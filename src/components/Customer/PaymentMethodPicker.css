@@ -86,3 +86,12 @@
   .pm-row.pm-selected { padding: 9px 13px; }
   .pm-logo { width: 52px; }
 }
+
+.pm-icon { color: var(--booking-link, #805B18); }
+.pm-icon svg { width: 26px; height: 26px; }
+.pm-note { margin: 0; font-size: 14px; color: var(--booking-muted, #5b6573); }
+.pm-split-detail { display: grid; gap: 8px; padding: 4px 4px 0; }
+.pm-compact { margin: 4px 0 0; padding: 14px; border-style: dashed; }
+.pm-compact .pm-title { font-size: 16px; text-align: start; }
+.pm-compact .pm-row { min-height: 60px; }
+.pm-loading { min-height: 60px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--booking-control, #d6dbe2); border-radius: 10px; }

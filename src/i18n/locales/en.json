@@ -1625,7 +1625,11 @@
         "GOOGLE_PAY": "Google Pay"
       },
       "selectTitle": "Select payment method",
-      "payNow": "Pay now"
+      "payNow": "Pay now",
+      "methodsLoading": "Loading payment methods…",
+      "methodsUnavailable": "Payment methods couldn’t be loaded. You’ll choose how to pay on MyFatoorah’s page.",
+      "remainderTitle": "Pay the remaining {{amount}} with",
+      "walletBalance": "Balance {{amount}}"
     },
     "payAtShop": "Pay at the shop",
     "paymentHint": "No online payment is required for this booking.",
