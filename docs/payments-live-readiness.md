@@ -297,6 +297,17 @@ production database release for the wallet and payment objects; a Live
 MyFatoorah configuration path (Live API and key, never the sandbox); MyFatoorah
 merchant approval; and an owner-approved small real payment and refund.
 
+## Open items before Live activation
+
+- **Booking invoice with an unusable checkout link (pre-existing, found by Codex
+  in the PR 212 review, 4 December 2026).** In `customer-booking`, if MyFatoorah
+  creates the invoice but its `PaymentURL` fails the checkout-address check, the
+  attempt stays claimed without its invoice number attached, so reconciliation
+  cannot look it up. No double charge follows (the customer never receives the
+  link), but the slot waits for the hold to expire and the provider invoice is
+  left unlinked. Fix before activation: attach the invoice number before
+  validating the link, then mark the attempt failed or uncertain. Not fixed yet.
+
 ## Owner decisions (agreed 3 December 2026, relayed by Codex)
 
 1. **Production database for payments.** Prepare the production design now as a
