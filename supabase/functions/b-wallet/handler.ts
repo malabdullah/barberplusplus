@@ -1,4 +1,4 @@
-import { nativeWalletReturnUrl, requestsNativeWallet } from '../_shared/native-wallet-test.ts';
+import { nativeWalletReturnUrl, requestsNativeMyFatoorah, requestsNativeWallet } from '../_shared/native-wallet-test.ts';
 import { bodyText } from '../_shared/body-text.ts';
 import { checkoutUrl, fils, invoiceClosed } from '../myfatoorah-subscription/handler.ts';
 import { sandboxApi, sandboxProject, sandboxSite } from '../_shared/payment-controls.ts';
@@ -90,7 +90,7 @@ export function createWalletHandler(config: Config) {
     const topup = await config.rpc('start', id, { ...identity, amount_fils: amount }) as Topup;
     if (!topup.create) return topup;
     try {
-      const method = config.methods && !native ? await config.methods.resolve(choice) : null;
+      const method = config.methods ? await config.methods.resolve(choice) : null;
       const r = await request('POST', 'payments', {
         Order: { Amount: Number(topup.amountFils) / 1000, Currency: 'KWD', ExternalIdentifier: topup.id },
         ...methodFields(method), PaymentExpiry: new Date(Date.now() + 5 * 60000).toISOString(),
@@ -135,8 +135,10 @@ export function createWalletHandler(config: Config) {
         return json(200, config.acceptsNew === true ? { topup: latest, acceptsNew: true } : { topup: withoutCheckout(latest), acceptsNew: false });
       }
       if (body?.action === 'methods') {
-        // Enabled methods to offer on the website; none while top-ups are paused.
-        return json(200, { methods: config.acceptsNew === true && config.methods && !requestsNativeWallet(req) ? await config.methods.list() : [] });
+        // Enabled methods to offer on the website and method-aware native Test
+        // apps (marker '2'); none while top-ups are paused.
+        const listed = config.acceptsNew === true && config.methods && (!requestsNativeWallet(req) || requestsNativeMyFatoorah(req));
+        return json(200, { methods: listed ? await config.methods!.list() : [] });
       }
       if (typeof body?.id !== 'string' || !uuid.test(body.id)) return json(400, { error: 'WALLET_INVALID' });
       if (body.action === 'check') {
@@ -157,7 +159,10 @@ export function createWalletHandler(config: Config) {
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });
       }
-      const choice = parsePaymentChoice(body.paymentMethod);
+      // Earlier native Test builds (marker '1') get no method list, so any
+      // method they send is ignored and MyFatoorah's own page is used.
+      const legacyNative = requestsNativeWallet(req) && !requestsNativeMyFatoorah(req);
+      const choice = legacyNative ? null : parsePaymentChoice(body.paymentMethod);
       if (choice === undefined) return json(400, { error: 'WALLET_INVALID' });
       return json(200, { topup: await start(body.id, body.amountFils, identity, body.language === 'ar' ? 'ar' : 'en', requestsNativeWallet(req), choice), acceptsNew: true });
     } catch (failure) {

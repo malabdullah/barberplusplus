@@ -168,7 +168,10 @@ test('native wallet marker is forwarded only to its gated functions', async () =
     await call('customer-booking','bogus');
     await call('b-wallet','1');
     await call('customer-auth','1');
-    assert.deepEqual(passed,[['1',null],[null,'1'],['1',null],[null,'1'],[null,null]]);
+    await call('customer-booking','2');
+    await call('b-wallet','2');
+    await call('customer-auth','2');
+    assert.deepEqual(passed,[['1',null],[null,'1'],['1',null],[null,'1'],[null,null],[null,'2'],[null,'2'],[null,null]]);
   } finally { globalThis.fetch=original; }
 });
 

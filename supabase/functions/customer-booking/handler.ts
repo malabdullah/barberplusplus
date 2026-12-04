@@ -1,5 +1,5 @@
 import { customerRuntime } from '../_shared/customer-runtime.ts';
-import { requestsNativeWallet } from '../_shared/native-wallet-test.ts';
+import { requestsNativeMyFatoorah, requestsNativeWallet } from '../_shared/native-wallet-test.ts';
 import type { GooglePhoneConfig } from './google-phone.ts';
 import { parsePaymentChoice, type PaymentChoice, type PaymentOption } from '../_shared/myfatoorah-methods.ts';
 type Body = Record<string, unknown>;
@@ -32,7 +32,7 @@ type Dependencies = {
     // New payments are paused (checks, reconciliation and refunds continue).
     paused?: boolean;
     start: (data: Body, capability: string, walletFils?: number, native?: boolean, choice?: PaymentChoice | null) => Promise<unknown>;
-    // Enabled MyFatoorah methods the website may offer (website pilot only).
+    // Enabled MyFatoorah methods the website and native Test apps may offer.
     methods?: () => Promise<PaymentOption[]>;
     check: (capability: string, identity?: Body) => Promise<PaymentAttempt | null>;
     requestApproval?: (data: Body) => Promise<unknown>;
@@ -113,16 +113,20 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       const nativeWallet = !testWebsite && deps.environment === 'cloud-test'
         && deps.shopPaymentPolicy === true && requestsNativeWallet(req);
       const paymentClient = testWebsite || nativeWallet;
-      const pilot = testWebsite ? deps.websitePaymentPilot : nativeWallet ? deps.paymentPilot : undefined;
+      // Only apps that understand MyFatoorah checkout (marker '2') get online
+      // payment; earlier Test builds (marker '1') keep pay at the shop.
+      const pilot = testWebsite ? deps.websitePaymentPilot
+        : nativeWallet && requestsNativeMyFatoorah(req) ? deps.paymentPilot : undefined;
       pausedPilot = pilot?.paused === true;
       const applyShopPolicy = paymentClient && deps.shopPaymentPolicy;
       const online = body.action === 'online-start';
       const requestApproval = body.action === 'online-request-approval';
-      // Only the website picks a method; native apps keep MyFatoorah's own page.
-      const choice = testWebsite && pilot ? parsePaymentChoice(body.paymentMethod) : null;
+      // The website and opted-in native Test apps may pick a method; older
+      // apps send none and keep MyFatoorah's own page.
+      const choice = pilot ? parsePaymentChoice(body.paymentMethod) : null;
       if (choice === undefined) return reply(400, { error: 'PAYMENT_METHOD_INVALID' });
       if (body.action === 'online-payment-methods') {
-        if (!testWebsite || !pilot) return reply(404, { error: 'NOT_AVAILABLE' });
+        if (!pilot) return reply(404, { error: 'NOT_AVAILABLE' });
         return reply(200, { methods: pilot.methods ? await pilot.methods() : [] });
       }
       if (body.action === 'online-approval-checkout') {

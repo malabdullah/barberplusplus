@@ -1,5 +1,6 @@
 import { strict } from 'node:assert';
 import { createCustomerBookingHandler } from './handler.ts';
+import { websiteBookingPayments } from './myfatoorah.ts';
 const assert = (condition: unknown, message = 'Assertion failed') => { if (!condition) throw Error(message); };
 const make = (overrides = {}) => createCustomerBookingHandler({ environment: 'test', appUrl: 'http://localhost:5173', publicUrl: 'http://127.0.0.1:55321', secret: 'local-test-secret-which-is-over-thirty-two-characters', catalog: async () => ({ branches: [] }), booking: async (_action, data) => ({ id: data.id, price: 5 }), ...overrides });
 const request = (body: unknown, origin = 'http://localhost:5173') => new Request('http://127.0.0.1:55321/functions/v1/customer-booking', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -369,7 +370,7 @@ Deno.test('native wallet opt-in uses the existing gate, preserves legacy checkou
   });
   const call = (body: unknown, marker = true, gate = true, token?: string) => handler(new Request(appUrl, {
     method:'POST', headers:{Origin:appUrl,...(gate?{'x-cloud-test-key':cloudAccessKey}:{}),
-      ...(marker?{'x-barber-native-wallet':'1'}:{}),...(token?{Authorization:'Bearer '+token}:{})},
+      ...(marker?{'x-barber-native-wallet':'2'}:{}),...(token?{Authorization:'Bearer '+token}:{})},
     body: JSON.stringify(body),
   }));
   assert((await call({action:'slots',...selection},true,false)).status === 403);
@@ -386,18 +387,18 @@ Deno.test('native wallet opt-in uses the existing gate, preserves legacy checkou
   assert(starts === 1);
 });
 
-Deno.test('website provider selection does not replace the native or legacy payment adapter', async () => {
+Deno.test('website and native markers each reach their own configured adapter', async () => {
   const appUrl='https://app.example.test'; const ref='abcdefghijklmnopqrst'; const gate='test-gateway-secret-with-enough-characters';
   const handler=make({environment:'cloud-test',appUrl,publicUrl:'https://'+ref+'.supabase.co',cloudTestProjectRef:ref,cloudAccessKey:gate,shopPaymentPolicy:true,
     paymentPilot:{slots:async()=>({provider:'original-native'}),start:async()=>null,check:async()=>null},
     websitePaymentPilot:{slots:async()=>({provider:'website-router'}),start:async()=>null,check:async()=>null}});
   const call=(markers:Record<string,string>)=>handler(new Request(appUrl,{method:'POST',headers:{Origin:appUrl,'x-cloud-test-key':gate,...markers},body:JSON.stringify({action:'slots',...selection})}));
   assert((await(await call({'x-barber-test-web':'1'})).json()).provider==='website-router');
-  assert((await(await call({'x-barber-native-wallet':'1'})).json()).provider==='original-native');
+  assert((await(await call({'x-barber-native-wallet':'2'})).json()).provider==='original-native');
   assert((await(await call({})).json()).provider===undefined);
 });
 
-Deno.test('the Test website never falls back to the legacy native payment adapter', async () => {
+Deno.test('the Test website never falls back to the native adapter slot', async () => {
   const appUrl='https://app.example.test'; const ref='abcdefghijklmnopqrst'; const gate='test-gateway-secret-with-enough-characters';
   const handler=make({environment:'cloud-test',appUrl,publicUrl:'https://'+ref+'.supabase.co',cloudTestProjectRef:ref,cloudAccessKey:gate,shopPaymentPolicy:true,
     paymentPilot:{slots:async()=>({provider:'original-native'}),start:async()=>null,check:async()=>null}});
@@ -467,14 +468,14 @@ Deno.test('without a pause an online-only shop keeps its own message', async () 
   assert(JSON.stringify(await booked.json()) === JSON.stringify({ error: 'SHOP_PAYMENT_CHANGED' }));
 });
 
-Deno.test('the website lists enabled methods and passes a valid pick; native and malformed picks never reach MyFatoorah', async () => {
+Deno.test('the website lists enabled methods and passes a valid pick; legacy and malformed picks never reach MyFatoorah', async () => {
   const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
   const picks: unknown[] = []; const approvals: unknown[] = [];
   const pilot = { slots: async () => ({}), check: async () => null, methods: async () => ['KNET', 'CARD'] as any,
     start: async (_d: unknown, _c: string, _w?: number, _n?: boolean, choice?: unknown) => { picks.push(choice); return { id: 'a', state: 'pending' }; },
     approvalCheckout: async (..._args: unknown[]) => { approvals.push(_args[6]); return { id: 'a', state: 'pending' }; } };
   const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey: gate,
-    shopPaymentPolicy: true, websitePaymentPilot: pilot, paymentPilot: { ...pilot, methods: undefined },
+    shopPaymentPolicy: true, websitePaymentPilot: pilot,
     customer: async () => ({ id: '33333333-3333-4333-8333-333333333333', session_id: '44444444-4444-4444-8444-444444444444' }) } as any);
   const call = (body: unknown, web = true) => handler(new Request(appUrl, { method: 'POST',
     headers: { Origin: appUrl, 'x-cloud-test-key': gate, ...(web ? { 'x-barber-test-web': '1' } : {}), Authorization: 'Bearer customer' },
@@ -494,4 +495,64 @@ Deno.test('the website lists enabled methods and passes a valid pick; native and
   const approval = await call({ action: 'online-approval-checkout', bookingId: capability, capability, walletFils: 0, paymentMethod: 'KNET' });
   strict.equal(approval.status, 200);
   strict.deepEqual(approvals, ['KNET']);
+});
+
+Deno.test('opted-in native Test apps list enabled methods and pass a valid pick through the same adapter', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
+  const customerId = '33333333-3333-4333-8333-333333333333'; const sessionId = '44444444-4444-4444-8444-444444444444';
+  const starts: unknown[][] = []; const approvals: unknown[][] = [];
+  const pilot = { slots: async () => ({}), check: async () => null, methods: async () => ['KNET', 'APPLE_PAY'] as any,
+    start: async (...args: unknown[]) => { starts.push(args); return { id: 'a', state: 'pending' }; },
+    approvalCheckout: async (...args: unknown[]) => { approvals.push(args); return { id: 'a', state: 'pending' }; } };
+  const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey: gate,
+    shopPaymentPolicy: true, checkoutPolicy: () => Promise.resolve('email_only'), paymentPilot: pilot,
+    customer: (token: string) => Promise.resolve(token === 'owner'
+      ? { id: customerId, session_id: sessionId, name: 'Test Customer', phone: '', countryCode: '+965', email: 'customer@example.test' } : null) } as any);
+  const call = (body: unknown, marker: string | null = '2') => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-cloud-test-key': gate, ...(marker ? { 'x-barber-native-wallet': marker } : {}), Authorization: 'Bearer owner' },
+    body: JSON.stringify(body) }));
+  strict.deepEqual(await (await call({ action: 'online-payment-methods' })).json(), { methods: ['KNET', 'APPLE_PAY'] });
+  // Apps without the opt-in, and earlier Test builds (marker '1'), see no list and no online payment.
+  strict.equal((await call({ action: 'online-payment-methods' }, null)).status, 404);
+  strict.equal((await call({ action: 'online-payment-methods' }, '1')).status, 404);
+  const { verification: old } = await (await call({ action: 'account-proof' }, '1')).json();
+  strict.equal((await call({ action: 'online-start', ...selection, capability: '55555555-5555-4555-8555-555555555555', walletFils: 0, verification: old, paymentMethod: 'KNET' }, '1')).status, 404);
+  strict.equal(starts.length, 0);
+  const { verification } = await (await call({ action: 'account-proof' })).json();
+  const capability = '22222222-2222-4222-8222-222222222222';
+  strict.equal((await call({ action: 'online-start', ...selection, capability, walletFils: 0, verification, paymentMethod: 'APPLE_PAY' })).status, 200);
+  strict.equal((await call({ action: 'online-start', ...selection, capability, walletFils: 0, verification })).status, 200);
+  strict.equal((await call({ action: 'online-start', ...selection, capability, walletFils: 0, verification, paymentMethod: 'STC' })).status, 400);
+  strict.deepEqual(starts.map(args => [args[3], args[4]]), [[true, 'APPLE_PAY'], [true, null]]);
+  strict.equal((await call({ action: 'online-approval-checkout', bookingId: capability, capability, walletFils: 0, paymentMethod: 'KNET' })).status, 200);
+  strict.deepEqual(approvals.map(args => [args[5], args[6]]), [[true, 'KNET']]);
+});
+
+Deno.test('a native MyFatoorah app gets the website pause rules: no list, no new payment, and the website keeps its return', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const gate = 'test-gateway-secret-with-enough-characters';
+  const flags: unknown[] = [];
+  const adapter = { route: async () => true, slots: async () => ({}), check: async () => null, methods: async () => [{ code: 'KNET' }],
+    requestApproval: async () => null, approvalCheckout: async () => null,
+    start: async (_d: unknown, _c: string, _w?: number, native?: boolean) => { flags.push(native); return { id: 'a', state: 'pending' }; } } as any;
+  const paused = websiteBookingPayments(adapter, async () => ({}), false);
+  const open = websiteBookingPayments(adapter, async () => ({}), true);
+  const build = (pilot: unknown) => make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref,
+    cloudAccessKey: gate, shopPaymentPolicy: true, checkoutPolicy: () => Promise.resolve('email_only'), paymentPilot: pilot, websitePaymentPilot: pilot,
+    customer: () => Promise.resolve({ id: '33333333-3333-4333-8333-333333333333', session_id: '44444444-4444-4444-8444-444444444444',
+      name: 'Test Customer', phone: '', countryCode: '+965', email: 'customer@example.test' }) } as any);
+  const call = (handler: ReturnType<typeof make>, body: unknown, markers: Record<string, string>) => handler(new Request(appUrl, { method: 'POST',
+    headers: { Origin: appUrl, 'x-cloud-test-key': gate, Authorization: 'Bearer owner', ...markers }, body: JSON.stringify(body) }));
+  const native = { 'x-barber-native-wallet': '2' };
+  strict.deepEqual(await (await call(build(paused), { action: 'online-payment-methods' }, native)).json(), { methods: [] });
+  const { verification } = await (await call(build(paused), { action: 'account-proof' }, native)).json();
+  const capability = '22222222-2222-4222-8222-222222222222';
+  const refused = await call(build(paused), { action: 'online-start', ...selection, capability, walletFils: 0, verification }, native);
+  strict.equal(refused.status, 409);
+  strict.deepEqual(flags, []);
+  // Both markers on one direct call: the website marker wins, so the website return is used.
+  const handler = build(open);
+  const proof = (await (await call(handler, { action: 'account-proof' }, { 'x-barber-test-web': '1', ...native })).json()).verification;
+  await call(handler, { action: 'online-start', ...selection, capability, walletFils: 0, verification: proof }, { 'x-barber-test-web': '1', ...native });
+  await call(handler, { action: 'online-start', ...selection, capability, walletFils: 0, verification }, native);
+  strict.deepEqual(flags, [false, true]);
 });

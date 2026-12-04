@@ -55,6 +55,7 @@ const myfatoorah = shopPaymentPolicy && myfatoorahToken ? myfatoorahBooking({
     return result.data;
   },
 }) : undefined;
+const bookingPayments = myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data), payments.acceptsCustomer) : undefined;
 const web = createCustomerBookingHandler({
   environment: Deno.env.get('APP_ENV') || '',
   productionEnabled: Deno.env.get('CUSTOMER_ACCOUNTS_ENABLED') === 'true',
@@ -65,7 +66,10 @@ const web = createCustomerBookingHandler({
   secret,
   phone,
   shopPaymentPolicy,
-  websitePaymentPilot: myfatoorah ? websiteBookingPayments(myfatoorah, data => bookingRpc('slots', null, data), payments.acceptsCustomer) : undefined,
+  websitePaymentPilot: bookingPayments,
+  // Opted-in native Test apps share the same MyFatoorah rules, pause and shop
+  // policy; only the provider's return address differs (an app link).
+  paymentPilot: bookingPayments,
   checkoutPolicy: async () => {
     const result = await admin.rpc('customer_checkout_policy');
     if (result.error || !['standard', 'email_only'].includes(result.data)) throw Error('Checkout policy unavailable');
