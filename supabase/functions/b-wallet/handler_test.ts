@@ -210,4 +210,9 @@ Deno.test('top-up methods: listed only while accepting, an enabled pick goes str
   // Earlier Test builds (marker '1') get no list; nobody gets one while top-ups are paused.
   assert.deepEqual(await (await call(open, { action: 'methods' }, '1')).json(), { methods: [] });
   assert.deepEqual(await (await call(make(false), { action: 'methods' }, true)).json(), { methods: [] });
+  // A method sent by an earlier build is ignored: MyFatoorah's own page, still the app-link return.
+  assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: 'KNET' }, '1')).status, 200);
+  assert.equal(posts[3].PaymentMethod, undefined);
+  assert.deepEqual(posts[3].DisplayPaymentMethods, ['knet', 'card']);
+  assert.equal(posts[3].IntegrationUrls.Redirection, 'https://barber-open-test.alabdullah-cs.workers.dev/payments/provider-return');
 });

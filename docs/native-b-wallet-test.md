@@ -60,6 +60,7 @@ not in the customer apps.)
   400 `PAYMENT_METHOD_INVALID` (`WALLET_INVALID` for top-ups). A method not
   enabled right now falls back to MyFatoorah's own choice page; never block on
   the list. Omit the field to use MyFatoorah's own page, as older apps do.
+  With marker `1` the field is ignored on top-ups and refused nowhere.
 - An empty list never enables online payment by itself (it is empty during a
   pause). Only when slots say `online_payment` is true and `payments_paused` is
   absent (for top-ups: `acceptsNew` is true) and the list request failed or came

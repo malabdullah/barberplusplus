@@ -159,7 +159,10 @@ export function createWalletHandler(config: Config) {
       if (body.action !== 'start' || !Number.isSafeInteger(body.amountFils) || body.amountFils < 1000 || body.amountFils > 100000) {
         return json(400, { error: 'WALLET_INVALID_TOPUP' });
       }
-      const choice = parsePaymentChoice(body.paymentMethod);
+      // Earlier native Test builds (marker '1') get no method list, so any
+      // method they send is ignored and MyFatoorah's own page is used.
+      const legacyNative = requestsNativeWallet(req) && !requestsNativeMyFatoorah(req);
+      const choice = legacyNative ? null : parsePaymentChoice(body.paymentMethod);
       if (choice === undefined) return json(400, { error: 'WALLET_INVALID' });
       return json(200, { topup: await start(body.id, body.amountFils, identity, body.language === 'ar' ? 'ar' : 'en', requestsNativeWallet(req), choice), acceptsNew: true });
     } catch (failure) {
