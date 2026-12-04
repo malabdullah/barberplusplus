@@ -40,6 +40,24 @@ it('offers Apple Pay only where the browser can use it', async () => {
   expect(applePayAvailable()).toBe(false);
 });
 
+it('shows each method as a row with its logo or badge and currency, and drops unsafe entries', async () => {
+  const { container } = render(<Harness load={() => Promise.resolve([
+    { code: 'KNET', currency: 'KWD', logo: 'data:image/png;base64,iVBORw==' },
+    { code: 'CARD', currency: 'kwd', logo: 'https://evil.test/x.png' },
+    { code: 'KNET', currency: 'KWD', logo: null },
+    { code: 'AMEX', currency: 'USD', logo: null },
+    null,
+  ])} />);
+  expect(await screen.findByText(en.customerBooking.onlinePayment.selectTitle)).toBeInTheDocument();
+  expect(screen.getAllByRole('radio')).toHaveLength(2);
+  const images = container.querySelectorAll('img');
+  expect(images).toHaveLength(1);
+  expect(images[0].getAttribute('src')).toBe('data:image/png;base64,iVBORw==');
+  expect(screen.getByText('VISA')).toBeInTheDocument();
+  expect(screen.getAllByText('KWD')).toHaveLength(2);
+  expect(screen.getByLabelText('KNET').closest('label')).toHaveClass('pm-selected');
+});
+
 it('renders nothing and chooses nothing when the list fails, is malformed or is not wanted', async () => {
   const load = vi.fn(() => Promise.reject(new Error('down')));
   const { unmount } = render(<Harness load={load} />);

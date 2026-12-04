@@ -360,7 +360,7 @@ Deno.test('a picked, enabled method goes straight to that method once; resume an
   const view = () => ({ id, state, totalFils: 5000, holdUntil: new Date(Date.now() + 7 * 60000).toISOString() });
   const enabled = ['KNET', 'CARD'];
   const adapter = myfatoorahBooking({ token: 'test-only',
-    methods: { list: () => Promise.resolve(enabled as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) },
+    methods: { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) },
     rpc: async (action) => {
       if (action === 'start' || action === 'approval-checkout') return { ...view(), create: state === 'creating' };
       if (action === 'claim-create') { if (claimed) return false; claimed = true; return true; }
@@ -377,7 +377,7 @@ Deno.test('a picked, enabled method goes straight to that method once; resume an
   assert.equal(creates.length, 1);
   assert.equal(creates[0].PaymentMethod, 'CARD');
   assert.equal(creates[0].DisplayPaymentMethods, undefined);
-  assert.deepEqual(await adapter.methods(), ['KNET', 'CARD']);
+  assert.deepEqual((await adapter.methods()).map((m: any) => m.code), ['KNET', 'CARD']);
   await assert.rejects(adapter.start({ id }, capability, undefined, true, 'KNET'), /NOT_AVAILABLE/);
   // A method switched off at MyFatoorah falls back to the hosted choice.
   state = 'creating'; claimed = false;

@@ -1618,13 +1618,14 @@
       "resume": "Resume payment",
       "checkAgain": "Check payment status",
       "back": "Back to booking",
-      "payWith": "Pay with",
       "methods": {
         "KNET": "KNET",
         "CARD": "Visa / Mastercard",
         "APPLE_PAY": "Apple Pay",
         "GOOGLE_PAY": "Google Pay"
-      }
+      },
+      "selectTitle": "Select payment method",
+      "payNow": "Pay now"
     },
     "payAtShop": "Pay at the shop",
     "paymentHint": "No online payment is required for this booking.",

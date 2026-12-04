@@ -718,7 +718,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <div className="cb-action-context" aria-live="polite">{selectedServices.length ? totalLabel : branch ? tr('branchSelected', { name: name(branch) }) : cityName(city)}</div>
           <div className="cb-action-buttons">
             {finalDetails
-              ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? 'onlinePayment.continue' : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy))
+              ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? (cardPart && offeredMethods.length ? 'onlinePayment.payNow' : 'onlinePayment.continue') : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy))
               : <button id="booking-next" type="button" className="cb-primary" disabled={!canContinue || busy || catalogError}
                 onClick={() => openPanel(PANELS[panelIndex + 1])}>{nextLabel}<ArrowRight size={20} className="cb-directional" /></button>}
           </div>

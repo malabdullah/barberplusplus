@@ -130,7 +130,7 @@ function Wallet({ owner }) {
             <input id="wallet-amount" className="cb-input" inputMode="decimal" maxLength={10} value={amount}
               onChange={event => setAmount(event.target.value)} required /></div>
           <PaymentMethodPicker methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod} disabled={busy} name="topup-method" />
-          <button className="cb-primary" disabled={busy} type="submit">{tr('continue')}</button>
+          <button className="cb-primary" disabled={busy} type="submit">{offeredMethods.length ? t('customerBooking.onlinePayment.payNow') : tr('continue')}</button>
         </form>
         <p className="cb-helper">{tr('newExpiry', { count: summary.expiryMonths })}</p>
       </section>}

@@ -50,7 +50,7 @@ it('offers top-ups when the server accepts them', async () => {
 });
 
 it('lets the customer pick an enabled MyFatoorah method and sends it with the top-up', async () => {
-  methods.mockResolvedValue(['KNET', 'CARD', 'APPLE_PAY']);
+  methods.mockResolvedValue([{ code: 'KNET', currency: 'KWD', logo: 'data:image/png;base64,iVBORw==' }, { code: 'CARD', currency: 'KWD', logo: null }, { code: 'APPLE_PAY', currency: 'KWD', logo: null }]);
   const assign = vi.fn();
   vi.stubGlobal('location', { ...window.location, assign });
   topup.mockImplementation(action => Promise.resolve(action === 'start'
@@ -61,9 +61,10 @@ it('lets the customer pick an enabled MyFatoorah method and sends it with the to
   expect(screen.getByLabelText(en.customerBooking.onlinePayment.methods.KNET)).toBeChecked();
   // Apple Pay is hidden where the browser cannot use it.
   expect(screen.queryByLabelText(en.customerBooking.onlinePayment.methods.APPLE_PAY)).toBeNull();
+  expect(screen.getByText(en.customerBooking.onlinePayment.selectTitle)).toBeInTheDocument();
   fireEvent.click(card);
   fireEvent.change(screen.getByLabelText(text.amount), { target: { value: '5' } });
-  fireEvent.click(screen.getByRole('button', { name: text.continue }));
+  fireEvent.click(screen.getByRole('button', { name: en.customerBooking.onlinePayment.payNow }));
   await vi.waitFor(() => expect(topup).toHaveBeenCalledWith('start', expect.objectContaining({ amountFils: 5000, paymentMethod: 'CARD' })));
   vi.unstubAllGlobals();
 });
@@ -74,7 +75,7 @@ it('shows no method picker when the list is unavailable and starts the top-up as
     ? { topup: { id: 't1', state: 'failed', amountFils: '5000' }, paused: false } : { topup: null, paused: false }));
   mount();
   fireEvent.change(await screen.findByLabelText(text.amount), { target: { value: '5' } });
-  expect(screen.queryByText(en.customerBooking.onlinePayment.payWith)).toBeNull();
+  expect(screen.queryByText(en.customerBooking.onlinePayment.selectTitle)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: text.continue }));
   await vi.waitFor(() => expect(topup).toHaveBeenCalledWith('start', expect.not.objectContaining({ paymentMethod: expect.anything() })));
 });

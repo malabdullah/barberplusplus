@@ -1636,13 +1636,14 @@
       "resume": "متابعة الدفع",
       "checkAgain": "التحقق من حالة الدفع",
       "back": "العودة إلى الحجز",
-      "payWith": "الدفع عبر",
       "methods": {
         "KNET": "كي نت",
         "CARD": "فيزا / ماستركارد",
         "APPLE_PAY": "Apple Pay",
         "GOOGLE_PAY": "Google Pay"
-      }
+      },
+      "selectTitle": "اختر طريقة الدفع",
+      "payNow": "ادفع الآن"
     },
     "payAtShop": "الدفع في الصالون",
     "paymentHint": "لا يلزم الدفع الإلكتروني لهذا الحجز.",

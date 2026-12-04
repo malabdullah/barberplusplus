@@ -165,5 +165,12 @@ Barber++ website, then goes straight to that method at MyFatoorah.
 - Amounts, idempotency keys, server-side verification, refunds and the sweep are
   unchanged. No database change.
 
+Design update, 4 December 2026 (owner's mock-up): the picker is a "Select
+payment method" card with one full-width row per method (radio, logo, name,
+currency) and the selected row highlighted; the button reads "Pay now". The
+server inlines each method's MyFatoorah logo as a small `data:` image (only
+`https://*.myfatoorah.com`, PNG/JPEG/WebP/GIF/SVG, at most 24 KB, no token sent),
+so the Test Worker's image policy is unchanged; a missing logo shows a text badge.
+
 Hosted Test verification of the real method list and of a direct KNET and card
 payment is pending; until then this is GitHub-only.

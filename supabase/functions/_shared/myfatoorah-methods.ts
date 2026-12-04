@@ -11,6 +11,9 @@
 
 type Fetcher = typeof fetch;
 export type PaymentChoice = 'KNET' | 'CARD' | 'APPLE_PAY' | 'GOOGLE_PAY';
+// What the website shows for one method: its code, the currency MyFatoorah
+// lists for it, and its MyFatoorah logo as a small data: image (or null).
+export type PaymentOption = { code: PaymentChoice; currency: string; logo: string | null };
 
 // MyFatoorah's list names methods by ApiName (for example APPLEPAY); the create
 // call takes the PaymentMethod value (APPLE_PAY). Both spellings map here.
@@ -29,18 +32,51 @@ export function parsePaymentChoice(value: unknown): PaymentChoice | null | undef
   return typeof value === 'string' && choices.has(value) ? value as PaymentChoice : undefined;
 }
 
-export function methodsFromProvider(body: unknown): PaymentChoice[] {
+type Listed = { code: PaymentChoice; currency: string; logoUrl: string | null };
+
+// Logos come only from MyFatoorah's own hosts over HTTPS.
+export function providerLogoUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 500) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port
+      && (url.hostname === 'myfatoorah.com' || url.hostname.endsWith('.myfatoorah.com')) ? url.href : null;
+  } catch { return null; }
+}
+
+export function methodsFromProvider(body: unknown): Listed[] {
   const data = (body as { IsSuccess?: unknown; Data?: { PaymentMethods?: unknown } } | null);
   if (data?.IsSuccess !== true || !Array.isArray(data.Data?.PaymentMethods)) throw Error('MYFATOORAH_METHODS_UNAVAILABLE');
-  const found = new Set<PaymentChoice>();
+  const found = new Map<PaymentChoice, Listed>();
   for (const method of data.Data.PaymentMethods as Record<string, unknown>[]) {
     if (!method || typeof method !== 'object') continue;
     // Only Kuwaiti dinar methods; every Barber++ invoice is in KWD.
     if (method.CurrencyIso !== undefined && method.CurrencyIso !== null && method.CurrencyIso !== 'KWD') continue;
     const key = typeof method.ApiName === 'string' ? method.ApiName.toUpperCase().replace(/[^A-Z]/g, '') : '';
-    if (byApiName[key]) found.add(byApiName[key]);
+    const code = byApiName[key];
+    if (code && !found.has(code)) found.set(code, { code, currency: 'KWD', logoUrl: providerLogoUrl(method.LogoUrl) });
   }
-  return order.filter(choice => found.has(choice));
+  return order.flatMap(code => found.get(code) ?? []);
+}
+
+// A logo is fetched once per list refresh and handed to the browser inline, so
+// the page needs no new image source in its security policy. Anything that is
+// not a small PNG, JPEG, WebP, GIF or SVG image is dropped (the page then shows
+// the method's name alone). SVG is safe here: an <img> never runs its scripts.
+const logoTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']);
+const logoLimit = 24 * 1024;
+async function inlineLogo(url: string | null, fetcher: Fetcher): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const r = await fetcher(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(4000), headers: { Accept: 'image/*' } });
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (r.status !== 200 || !logoTypes.has(type)) { await r.body?.cancel(); return null; }
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (!bytes.length || bytes.length > logoLimit) return null;
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return `data:${type};base64,${btoa(binary)}`;
+  } catch { return null; }
 }
 
 // One cached list per running copy of the Function. MyFatoorah's account
@@ -50,17 +86,21 @@ const freshMs = 10 * 60_000;
 const retryMs = 30_000;
 
 export function paymentMethodCatalog(config: { api: string; token: string; fetcher?: Fetcher; now?: () => number }) {
-  let cached: { methods: PaymentChoice[]; until: number } | null = null;
-  let inflight: Promise<PaymentChoice[]> | null = null;
+  let cached: { methods: PaymentOption[]; until: number } | null = null;
+  let inflight: Promise<PaymentOption[]> | null = null;
+  const fetcher = config.fetcher || fetch;
   const now = config.now || Date.now;
   async function load() {
     try {
-      const r = await (config.fetcher || fetch)(config.api + 'payment-methods', {
+      const r = await fetcher(config.api + 'payment-methods', {
         method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
         headers: { Authorization: 'Bearer ' + config.token, Accept: 'application/json' },
       });
       if (r.status !== 200) throw Error('MYFATOORAH_METHODS_UNAVAILABLE');
-      const methods = methodsFromProvider(await r.json().catch(() => null));
+      const listed = methodsFromProvider(await r.json().catch(() => null));
+      // The token is never sent with a logo request.
+      const methods = await Promise.all(listed.map(async ({ code, currency, logoUrl }) =>
+        ({ code, currency, logo: await inlineLogo(logoUrl, fetcher) })));
       cached = { methods, until: now() + freshMs };
       return methods;
     } catch {
@@ -71,7 +111,7 @@ export function paymentMethodCatalog(config: { api: string; token: string; fetch
   }
   return {
     // The enabled methods Barber++ supports, best first; empty when unknown.
-    async list(): Promise<PaymentChoice[]> {
+    async list(): Promise<PaymentOption[]> {
       if (cached && cached.until > now()) return cached.methods;
       inflight ??= load().finally(() => { inflight = null; });
       return await inflight;
@@ -81,7 +121,7 @@ export function paymentMethodCatalog(config: { api: string; token: string; fetch
     // choose). Never refuses a payment because the list could not be read.
     async resolve(choice: PaymentChoice | null): Promise<PaymentChoice | null> {
       if (!choice) return null;
-      return (await this.list()).includes(choice) ? choice : null;
+      return (await this.list()).some(method => method.code === choice) ? choice : null;
     },
   };
 }

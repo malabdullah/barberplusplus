@@ -11,3 +11,4 @@
 .wallet-transactions time { display: block; font-size: .875rem; opacity: .8; }
 .wallet-admin-panel { margin-block: 1rem; padding: 1rem; }
 .wallet-admin-panel .wallet-form input { min-width: 0; }
+.wallet-form .pm-card { flex: 1 1 100%; margin-block: .25rem; }

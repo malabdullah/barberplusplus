@@ -1,7 +1,7 @@
 import { customerRuntime } from '../_shared/customer-runtime.ts';
 import { requestsNativeWallet } from '../_shared/native-wallet-test.ts';
 import type { GooglePhoneConfig } from './google-phone.ts';
-import { parsePaymentChoice, type PaymentChoice } from '../_shared/myfatoorah-methods.ts';
+import { parsePaymentChoice, type PaymentChoice, type PaymentOption } from '../_shared/myfatoorah-methods.ts';
 type Body = Record<string, unknown>;
 type PaymentAttempt = { id: string; state: string; accountSaved: boolean };
 type Dependencies = {
@@ -33,7 +33,7 @@ type Dependencies = {
     paused?: boolean;
     start: (data: Body, capability: string, walletFils?: number, native?: boolean, choice?: PaymentChoice | null) => Promise<unknown>;
     // Enabled MyFatoorah methods the website may offer (website pilot only).
-    methods?: () => Promise<PaymentChoice[]>;
+    methods?: () => Promise<PaymentOption[]>;
     check: (capability: string, identity?: Body) => Promise<PaymentAttempt | null>;
     requestApproval?: (data: Body) => Promise<unknown>;
     approvalCheckout?: (id: string, capability: string, walletFils: number, identity: Body, language: string, native?: boolean,

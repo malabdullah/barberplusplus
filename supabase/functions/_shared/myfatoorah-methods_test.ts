@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { methodFields, methodsFromProvider, parsePaymentChoice, paymentMethodCatalog } from './myfatoorah-methods.ts';
+import { methodFields, methodsFromProvider, parsePaymentChoice, paymentMethodCatalog, providerLogoUrl } from './myfatoorah-methods.ts';
 
 const listing = (methods: unknown[]) => ({ IsSuccess: true, Message: '', Data: { PaymentMethods: methods } });
 const sample = listing([
@@ -16,14 +16,55 @@ Deno.test('browser choices are limited to the four reviewed methods', () => {
 });
 
 Deno.test('provider list keeps reviewed KWD methods in a fixed order', () => {
-  assert.deepEqual(methodsFromProvider(sample), ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY']);
-  assert.deepEqual(methodsFromProvider(listing([
+  const codes = (body: unknown) => methodsFromProvider(body).map(method => method.code);
+  assert.deepEqual(codes(sample), ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY']);
+  assert.deepEqual(codes(listing([
     { ApiName: 'card', CurrencyIso: 'KWD' }, { ApiName: 'STC_PAY', CurrencyIso: 'KWD' }, { ApiName: 'KNET', CurrencyIso: 'SAR' },
     { ApiName: 'Apple_Pay' }, null, 'KNET', { ApiName: 42 }, { ApiName: 'CARD', CurrencyIso: 'KWD' },
   ])), ['CARD', 'APPLE_PAY']);
+  assert.deepEqual(methodsFromProvider(listing([{ ApiName: 'KNET', CurrencyIso: 'KWD', LogoUrl: 'https://demo.myfatoorah.com/imgs/kn.png' }])),
+    [{ code: 'KNET', currency: 'KWD', logoUrl: 'https://demo.myfatoorah.com/imgs/kn.png' }]);
   assert.throws(() => methodsFromProvider({ IsSuccess: false }));
   assert.throws(() => methodsFromProvider({ IsSuccess: true, Data: { PaymentMethods: 'KNET' } }));
   assert.throws(() => methodsFromProvider(null));
+});
+
+Deno.test('logos are taken only from MyFatoorah hosts over HTTPS', () => {
+  assert.equal(providerLogoUrl('https://portal.myfatoorah.com/imgs/payment-methods/kn.png'), 'https://portal.myfatoorah.com/imgs/payment-methods/kn.png');
+  assert.equal(providerLogoUrl('https://myfatoorah.com/a.png'), 'https://myfatoorah.com/a.png');
+  for (const bad of ['http://demo.myfatoorah.com/a.png', 'https://evilmyfatoorah.com/a.png', 'https://myfatoorah.com.evil.test/a.png',
+    'https://user:pw@demo.myfatoorah.com/a.png', 'https://demo.myfatoorah.com:8443/a.png', 'javascript:alert(1)', 'data:image/png;base64,AA', 42, null]) {
+    assert.equal(providerLogoUrl(bad), null, String(bad));
+  }
+});
+
+Deno.test('catalog inlines small MyFatoorah logos without the token and drops anything else', async () => {
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const logoCalls: RequestInit[] = [];
+  const catalog = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 'test-only', fetcher: (url, options) => {
+    const href = String(url);
+    if (href.endsWith('payment-methods')) return Promise.resolve(Response.json(listing([
+      { ApiName: 'KNET', CurrencyIso: 'KWD', LogoUrl: 'https://demo.myfatoorah.com/kn.png' },
+      { ApiName: 'CARD', CurrencyIso: 'KWD', LogoUrl: 'https://demo.myfatoorah.com/vm.html' },
+      { ApiName: 'GOOGLEPAY', CurrencyIso: 'KWD', LogoUrl: 'https://demo.myfatoorah.com/big.png' },
+      { ApiName: 'APPLEPAY', CurrencyIso: 'KWD', LogoUrl: 'https://elsewhere.test/ap.png' },
+    ])));
+    logoCalls.push(options!);
+    if (href.endsWith('kn.png')) return Promise.resolve(new Response(png, { headers: { 'content-type': 'image/png' } }));
+    if (href.endsWith('vm.html')) return Promise.resolve(new Response('<script>', { headers: { 'content-type': 'text/html' } }));
+    return Promise.resolve(new Response(new Uint8Array(30 * 1024), { headers: { 'content-type': 'image/png' } }));
+  } });
+  assert.deepEqual(await catalog.list(), [
+    { code: 'KNET', currency: 'KWD', logo: 'data:image/png;base64,iVBORw==' },
+    { code: 'CARD', currency: 'KWD', logo: null },
+    { code: 'APPLE_PAY', currency: 'KWD', logo: null },
+    { code: 'GOOGLE_PAY', currency: 'KWD', logo: null },
+  ]);
+  assert.equal(logoCalls.length, 3, 'a non-MyFatoorah logo is never fetched');
+  for (const call of logoCalls) {
+    assert.equal((call.headers as Record<string, string>).Authorization, undefined);
+    assert.equal(call.redirect, 'error');
+  }
 });
 
 Deno.test('catalog caches the list, falls back to no picker, and never forwards a disabled choice', async () => {
@@ -36,7 +77,8 @@ Deno.test('catalog caches the list, falls back to no picker, and never forwards 
       return Promise.resolve(answer());
     } });
   const [first, second] = await Promise.all([catalog.list(), catalog.list()]);
-  assert.deepEqual(first, ['KNET']); assert.deepEqual(second, ['KNET']);
+  const knet = [{ code: 'KNET', currency: 'KWD', logo: null }];
+  assert.deepEqual(first, knet); assert.deepEqual(second, knet);
   assert.equal(calls, 1, 'concurrent lookups share one provider call');
   assert.equal((seen[0].headers as Record<string, string>).Authorization, 'Bearer test-only');
   assert.equal(seen[0].redirect, 'error');
@@ -51,7 +93,7 @@ Deno.test('catalog caches the list, falls back to no picker, and never forwards 
   clock += 30_000; answer = () => { throw new TypeError('network'); };
   assert.deepEqual(await catalog.list(), []);
   clock += 31_000; answer = () => Response.json(sample);
-  assert.deepEqual(await catalog.list(), ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY']);
+  assert.deepEqual((await catalog.list()).map(method => method.code), ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY']);
 });
 
 Deno.test('create fields go straight to the chosen method or keep the old hosted choice', () => {

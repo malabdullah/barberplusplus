@@ -177,7 +177,7 @@ Deno.test('every reply states whether new top-ups are accepted, so the page foll
 
 Deno.test('top-up methods: listed only while accepting, an enabled pick goes straight to it, malformed picks are refused', async () => {
   const posts: Data[] = []; let creates = 0; const enabled = ['KNET', 'GOOGLE_PAY'];
-  const methods = { list: () => Promise.resolve(enabled as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) };
+  const methods = { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) };
   const make = (acceptsNew: boolean) => createWalletHandler({ acceptsNew, token: 'unit-test-token', methods: methods as any,
     allows: () => Promise.resolve(true), identify: () => Promise.resolve(identity),
     rpc: (action, rowId, data) => Promise.resolve(action === 'start' ? { id: rowId, state: 'creating', amountFils: String(data.amount_fils), create: true }
@@ -189,7 +189,7 @@ Deno.test('top-up methods: listed only while accepting, an enabled pick goes str
   const call = (handler: ReturnType<typeof make>, body: Data, native = false) => handler(new Request(walletSite, { method: 'POST',
     headers: { Authorization: 'Bearer signed-in', ...(native ? { 'x-barber-native-wallet': '1' } : {}) }, body: JSON.stringify(body) }));
   const open = make(true);
-  assert.deepEqual(await (await call(open, { action: 'methods' })).json(), { methods: ['KNET', 'GOOGLE_PAY'] });
+  assert.deepEqual((await (await call(open, { action: 'methods' })).json()).methods.map((m: Data) => m.code), ['KNET', 'GOOGLE_PAY']);
   assert.deepEqual(await (await call(make(false), { action: 'methods' })).json(), { methods: [] });
   assert.equal((await call(open, { action: 'start', id, amountFils: 1250, paymentMethod: 'GOOGLE_PAY' })).status, 200);
   assert.equal(posts[0].PaymentMethod, 'GOOGLE_PAY'); assert.equal(posts[0].DisplayPaymentMethods, undefined);
