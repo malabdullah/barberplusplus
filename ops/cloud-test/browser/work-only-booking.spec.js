@@ -9,10 +9,22 @@ const state = JSON.parse(fs.readFileSync(new URL('../../../.cloud-test/credentia
 test.use({ browserName: process.env.CLOUD_TEST_BROWSER || 'chromium', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 const homes = { admin: /\/(admin|mfa)/, agent: /\/(admin|mfa)/, manager: /\/dashboard/ };
+// Each role defaults to the shared synthetic account. Another existing synthetic
+// Test account can be supplied without putting its password in a command line:
+// either `bookingAccounts.<role>` in .cloud-test/credentials.json, or a private
+// JSON file `{ "<role>": { "email": "...", "password": "..." } }` named by
+// BARBER_TEST_BOOKING_ACCOUNTS. Only synthetic @barber.test accounts are accepted.
+const overrides = { ...state.bookingAccounts, ...(process.env.BARBER_TEST_BOOKING_ACCOUNTS ? JSON.parse(fs.readFileSync(process.env.BARBER_TEST_BOOKING_ACCOUNTS, 'utf8')) : {}) };
+function bookingAccount(role) {
+  const account = overrides[role] || { email: `${role}@barber.test`, password: state.staffPassword };
+  if (!/^[^\s@]+@barber\.test$/i.test(account.email || '') || !account.password) throw new Error(`Booking check needs a synthetic @barber.test account for ${role}`);
+  return account;
+}
 async function signIn(page, role) {
+  const account = bookingAccount(role);
   await page.goto('/login');
-  await page.locator('#email').fill(`${role}@barber.test`);
-  await page.locator('#password').fill(state.staffPassword);
+  await page.locator('#email').fill(account.email);
+  await page.locator('#password').fill(account.password);
   await page.locator('button[type="submit"]').click();
   // Platform roles may stop at two-step; the shared session already exists.
   await expect(page).toHaveURL(homes[role]);
