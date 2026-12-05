@@ -40,6 +40,8 @@
   padding: 11px 19px;
   background: color-mix(in srgb, var(--booking-amber, #d4a64a) 12%, var(--booking-surface, #fff));
 }
+.pm-row.pm-disabled { cursor: not-allowed; opacity: 0.55; filter: grayscale(1); }
+.pm-row.pm-disabled:hover { border-color: var(--booking-control, #d6dbe2); }
 .pm-row:focus-within { outline: 2px solid var(--booking-link, #805B18); outline-offset: 2px; }
 .pm-row input {
   width: 20px;
