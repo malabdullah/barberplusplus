@@ -16,6 +16,11 @@ import './GroupBooking.css';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NEW = 'new:';
+// Codes the customer-booking Function returns only when the group was not
+// saved (validation, verification and booking-rule refusals).
+const DEFINITE_REFUSALS = ['SLOT_UNAVAILABLE', 'PRICE_CHANGED', 'GROUP_TOO_LARGE', 'GROUP_PAY_AT_SHOP_ONLY', 'INVALID_PERSON_NAME', 'SELF_BOOKING_NOT_ALLOWED',
+  'BILLING_BOOKING_UNAVAILABLE', 'BOOKING_UNAVAILABLE', 'PHONE_VERIFICATION_REQUIRED', 'VERIFICATION_REQUIRED', 'AUTH_REQUIRED', 'EMAIL_REQUIRED',
+  'BOOKING_POLICY_CHANGED', 'INVALID_DATE', 'INVALID_SELECTION', 'INVALID_REQUEST', 'NOT_AVAILABLE', 'FORBIDDEN'];
 const KNOWN_ERRORS = ['SLOT_UNAVAILABLE', 'PRICE_CHANGED', 'GROUP_TOO_LARGE', 'GROUP_PAY_AT_SHOP_ONLY', 'INVALID_PERSON_NAME', 'SELF_BOOKING_NOT_ALLOWED',
   'BILLING_BOOKING_UNAVAILABLE', 'PHONE_VERIFICATION_REQUIRED', 'UNCERTAIN_EXPIRED', 'EMAIL_REQUIRED', 'BOOKING_POLICY_CHANGED', 'INVALID_DATE', 'UNASSIGNED', 'DUPLICATE_SERVICE', 'NEED_TWO', 'UNCERTAIN'];
 
@@ -116,8 +121,10 @@ export default function GroupBooking() {
       let result;
       try { result = await customerBookingService.groupBook(pending.current); }
       catch (failure) {
-        // A timed-out or failed reply may still have committed: never start a new checkout blindly.
-        if (failure.name === 'TimeoutError' || failure.name === 'AbortError' || failure instanceof TypeError || failure.message === 'UNAVAILABLE') throw new Error('UNCERTAIN', { cause: failure });
+        // Only a definite server refusal proves nothing was booked. A timeout,
+        // network failure, error page or unknown code may still have
+        // committed: never start a new checkout blindly.
+        if (!DEFINITE_REFUSALS.includes(failure?.message)) throw new Error('UNCERTAIN', { cause: failure });
         // A retry after an uncertain reply that is refused (an expired checkout,
         // or a shop policy that changed since) cannot show whether the first
         // attempt committed: only the account can tell, so keep the checkout.

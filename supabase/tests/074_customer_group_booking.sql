@@ -86,29 +86,50 @@ select is(public.customer_group_booking('book',current_setting('grp.base')::json
   'a7340000-0000-4000-8000-000000000501','a retry returns the same group');
 select is((select count(*)::integer from public.bookings where barber_id='a7340000-0000-4000-8000-000000000301'),2,'a retry books nobody new');
 
+-- Another account replaying the same signed IDs gets nothing back.
+select throws_ok($$select public.customer_group_booking('book',jsonb_set(current_setting('grp.base')::jsonb,'{account_user_id}','"a7340000-0000-4000-8000-000000000003"')
+  ||jsonb_build_object('time','09:00','people',current_setting('grp.people')::jsonb))$$,'P0001','INVALID_REQUEST','another account cannot recover the group');
+
 -- Shop payment method. Without the hosted Test payment overlay (as in
 -- production) every shop is paid at the shop. A stand-in overlay, rolled back
--- with this file, reads the method from a transaction setting.
-select ok(to_regprocedure('payments_test.shop_payment_method(uuid)') is not null
+-- with this file, reads the method from a transaction setting. Where the real
+-- overlay is installed (hosted Test) the stand-in is not created and these
+-- checks are skipped, so the real routine is never replaced.
+select set_config('grp.overlay',(to_regprocedure('payments_test.shop_payment_method(uuid)') is not null)::text,true);
+select ok(current_setting('grp.overlay')::boolean
   or not private.customer_group_shop_online_only('a7340000-0000-4000-8000-000000000101'),'without the Test payment overlay groups stay pay at the shop');
-create schema if not exists payments_test;
-create or replace function payments_test.shop_payment_method(p_shop uuid) returns text language sql stable set search_path='' as
-  $method$ select coalesce(nullif(current_setting('grp.method',true),''),'at_shop') $method$;
+do $standin$ begin
+  if not current_setting('grp.overlay')::boolean then
+    create schema payments_test;
+    create function payments_test.shop_payment_method(p_shop uuid) returns text language sql stable set search_path='' as
+      $method$ select coalesce(nullif(current_setting('grp.method',true),''),'at_shop') $method$;
+    -- A lookup owned by another role is never run with the definer's rights.
+    grant create on schema payments_test to service_role;
+    alter function payments_test.shop_payment_method(uuid) owner to service_role;
+    perform set_config('grp.method','online',true);
+    if private.customer_group_shop_online_only('a7340000-0000-4000-8000-000000000101') then raise exception 'foreign-owned lookup was run'; end if;
+    alter function payments_test.shop_payment_method(uuid) owner to current_user;
+  end if;
+end $standin$;
 select set_config('grp.method','online',true);
 set local role service_role;
-select is(public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',current_setting('grp.people')::jsonb))->>'group_id',
-  'a7340000-0000-4000-8000-000000000501','a retry recovers the stored group after the shop turns online-only');
+select case when current_setting('grp.overlay')::boolean then skip('hosted Test payment overlay installed',1) else
+  is(public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',current_setting('grp.people')::jsonb))->>'group_id',
+  'a7340000-0000-4000-8000-000000000501','a retry recovers the stored group after the shop turns online-only') end;
 select is((select count(*)::integer from public.bookings where barber_id='a7340000-0000-4000-8000-000000000301'),2,'recovery under the new policy books nobody new');
-select throws_ok($$select public.customer_group_booking('slots',current_setting('grp.base')::jsonb||jsonb_build_object('people',current_setting('grp.people')::jsonb))$$,
-  'P0001','GROUP_PAY_AT_SHOP_ONLY','an online-only shop offers no group times');
-select throws_ok($$select public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','11:00','people',jsonb_build_array(
+select case when current_setting('grp.overlay')::boolean then skip('hosted Test payment overlay installed',1) else
+  throws_ok($$select public.customer_group_booking('slots',current_setting('grp.base')::jsonb||jsonb_build_object('people',current_setting('grp.people')::jsonb))$$,
+  'P0001','GROUP_PAY_AT_SHOP_ONLY','an online-only shop offers no group times') end;
+select case when current_setting('grp.overlay')::boolean then skip('hosted Test payment overlay installed',1) else
+  throws_ok($$select public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','11:00','people',jsonb_build_array(
   jsonb_build_object('id','a7340000-0000-4000-8000-000000000541','service_ids',jsonb_build_array('a7340000-0000-4000-8000-000000000201')),
   jsonb_build_object('id','a7340000-0000-4000-8000-000000000542','service_ids',jsonb_build_array('a7340000-0000-4000-8000-000000000202')))))$$,
-  'P0001','GROUP_PAY_AT_SHOP_ONLY','an online-only shop refuses a new group');
+  'P0001','GROUP_PAY_AT_SHOP_ONLY','an online-only shop refuses a new group') end;
 reset role;
 select is((select count(*)::integer from public.bookings where barber_id='a7340000-0000-4000-8000-000000000301'),2,'the refused group booked nobody');
 select set_config('grp.method','both',true);
-select ok(not private.customer_group_shop_online_only('a7340000-0000-4000-8000-000000000101'),'a shop also taking payment at the shop accepts groups');
+select case when current_setting('grp.overlay')::boolean then skip('hosted Test payment overlay installed',1) else
+  ok(not private.customer_group_shop_online_only('a7340000-0000-4000-8000-000000000101'),'a shop also taking payment at the shop accepts groups') end;
 select set_config('grp.method','at_shop',true);
 select is((public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',
   jsonb_set(current_setting('grp.people')::jsonb,'{1,person_name}','"Renamed"')))->'bookings'->1->>'person_name'),'Ali','a retry returns the stored name, not the request');

@@ -13,7 +13,11 @@ const request = async (action, body = {}) => {
     body: JSON.stringify({ action, ...body }),
     signal: AbortSignal.timeout(20000),
   });
-  const result = await response.json();
+  // A gateway or platform error page (HTML, empty body) carries no server
+  // decision: report it as UNAVAILABLE so a write is treated as uncertain.
+  let result;
+  try { result = await response.json(); } catch { throw new Error('UNAVAILABLE'); }
+  if (!result || typeof result !== 'object') throw new Error('UNAVAILABLE');
   if (!response.ok) throw new Error(result.error === 'BOOKING_UNAVAILABLE' && result.reason === 'SHOP_ACCESS_REQUIRED' ? 'BILLING_BOOKING_UNAVAILABLE' : result.error || 'UNAVAILABLE');
   return result;
 };

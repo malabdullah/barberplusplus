@@ -1330,6 +1330,9 @@ begin
     if existing>0 then
       if existing<>n or (select count(*) from public.bookings where group_id=ids[1])<>n
         or exists(select 1 from public.bookings where id=any(ids) and group_id is distinct from ids[1]) then raise exception 'INVALID_REQUEST'; end if;
+      -- Only the account that booked the group gets it back.
+      if (select count(*) from private.customer_booking_owners o where o.booking_id=any(ids)
+          and o.account_user_id=(p_data->>'account_user_id')::uuid)<>n then raise exception 'INVALID_REQUEST'; end if;
       for i in 0..n-1 loop
         receipt:=public.native_customer_booking('book',base||jsonb_build_object('id',ids[i+1],'service_ids',(people->i)->'service_ids','time',p_data->>'time'));
         receipts:=receipts||jsonb_build_array(receipt||jsonb_build_object('person_name',(select b.person_name from public.bookings b where b.id=ids[i+1])));

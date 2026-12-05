@@ -140,6 +140,24 @@ it('keeps the checkout and sends the customer to their appointments when a retry
   expect(customerBookingService.groupBook).toHaveBeenCalledTimes(2);
 });
 
+it.each([['an error page', 'UNAVAILABLE'], ['an unknown code', 'SOMETHING_NEW']])('keeps the checkout when the first reply is %s', async (_label, code) => {
+  customerBookingService.groupBook.mockRejectedValueOnce(new Error(code)).mockResolvedValueOnce({ groupId: 'g', bookings: [] });
+  mount();
+  await screen.findByRole('heading', { name: en.groupBooking.title });
+  add('Haircut', 2);
+  const selects = screen.getAllByRole('combobox');
+  fireEvent.change(selects[0], { target: { value: 'me' } });
+  fireEvent.change(selects[1], { target: { value: 'p-ali' } });
+  fireEvent.click(await screen.findByLabelText('9:00 AM'));
+  fireEvent.click(screen.getByRole('button', { name: 'Book for 2 people' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(en.groupBooking.errors.UNCERTAIN);
+  expect(screen.getByLabelText('10:00 AM')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: en.groupBooking.checkAgain }));
+  await screen.findByRole('heading', { name: '0 appointments booked' });
+  expect(customerBookingService.accountProof).toHaveBeenCalledTimes(1);
+  expect(customerBookingService.groupBook.mock.calls[1][0]).toEqual(customerBookingService.groupBook.mock.calls[0][0]);
+});
+
 it('shows a first-attempt payment refusal plainly and allows a fresh checkout', async () => {
   customerBookingService.groupBook.mockRejectedValueOnce(new Error('GROUP_PAY_AT_SHOP_ONLY')).mockResolvedValueOnce({ groupId: 'g', bookings: [] });
   mount();
