@@ -6,6 +6,9 @@ select ok(not has_function_privilege('anon','public.customer_group_booking(text,
 select ok(not has_function_privilege('authenticated','public.customer_group_booking(text,jsonb)','EXECUTE'),'signed-in callers cannot forge gateway identity');
 select ok(has_function_privilege('service_role','public.customer_group_booking(text,jsonb)','EXECUTE'),'gateway can book groups');
 select ok(not has_function_privilege('service_role','private.apply_booking_group()','EXECUTE'),'group trigger is internal');
+select ok(has_function_privilege('service_role','private.customer_group_shop_online_only(uuid)','EXECUTE')
+  and not has_function_privilege('anon','private.customer_group_shop_online_only(uuid)','EXECUTE')
+  and not has_function_privilege('authenticated','private.customer_group_shop_online_only(uuid)','EXECUTE'),'group payment check is gateway-only');
 select is((select setting_value from public.admin_settings where setting_key='customer_group_booking_max_people'),'4'::jsonb,'default group size is four');
 select throws_ok($$update public.admin_settings set setting_value='1'::jsonb where setting_key='customer_group_booking_max_people'$$,'23514',null,'group of one rejected as a limit');
 select throws_ok($$update public.admin_settings set setting_value='11'::jsonb where setting_key='customer_group_booking_max_people'$$,'23514',null,'group above ten rejected as a limit');
@@ -82,6 +85,31 @@ select is((select count(distinct customer_id)::integer from public.bookings wher
 select is(public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',current_setting('grp.people')::jsonb))->>'group_id',
   'a7340000-0000-4000-8000-000000000501','a retry returns the same group');
 select is((select count(*)::integer from public.bookings where barber_id='a7340000-0000-4000-8000-000000000301'),2,'a retry books nobody new');
+
+-- Shop payment method. Without the hosted Test payment overlay (as in
+-- production) every shop is paid at the shop. A stand-in overlay, rolled back
+-- with this file, reads the method from a transaction setting.
+select ok(to_regprocedure('payments_test.shop_payment_method(uuid)') is not null
+  or not private.customer_group_shop_online_only('a7340000-0000-4000-8000-000000000101'),'without the Test payment overlay groups stay pay at the shop');
+create schema if not exists payments_test;
+create or replace function payments_test.shop_payment_method(p_shop uuid) returns text language sql stable set search_path='' as
+  $method$ select coalesce(nullif(current_setting('grp.method',true),''),'at_shop') $method$;
+select set_config('grp.method','online',true);
+set local role service_role;
+select is(public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',current_setting('grp.people')::jsonb))->>'group_id',
+  'a7340000-0000-4000-8000-000000000501','a retry recovers the stored group after the shop turns online-only');
+select is((select count(*)::integer from public.bookings where barber_id='a7340000-0000-4000-8000-000000000301'),2,'recovery under the new policy books nobody new');
+select throws_ok($$select public.customer_group_booking('slots',current_setting('grp.base')::jsonb||jsonb_build_object('people',current_setting('grp.people')::jsonb))$$,
+  'P0001','GROUP_PAY_AT_SHOP_ONLY','an online-only shop offers no group times');
+select throws_ok($$select public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','11:00','people',jsonb_build_array(
+  jsonb_build_object('id','a7340000-0000-4000-8000-000000000541','service_ids',jsonb_build_array('a7340000-0000-4000-8000-000000000201')),
+  jsonb_build_object('id','a7340000-0000-4000-8000-000000000542','service_ids',jsonb_build_array('a7340000-0000-4000-8000-000000000202')))))$$,
+  'P0001','GROUP_PAY_AT_SHOP_ONLY','an online-only shop refuses a new group');
+reset role;
+select is((select count(*)::integer from public.bookings where barber_id='a7340000-0000-4000-8000-000000000301'),2,'the refused group booked nobody');
+select set_config('grp.method','both',true);
+select ok(not private.customer_group_shop_online_only('a7340000-0000-4000-8000-000000000101'),'a shop also taking payment at the shop accepts groups');
+select set_config('grp.method','at_shop',true);
 select is((public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',
   jsonb_set(current_setting('grp.people')::jsonb,'{1,person_name}','"Renamed"')))->'bookings'->1->>'person_name'),'Ali','a retry returns the stored name, not the request');
 select throws_ok($$select public.customer_group_booking('book',current_setting('grp.base')::jsonb||jsonb_build_object('time','09:00','people',

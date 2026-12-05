@@ -119,6 +119,41 @@ it('keeps the same checkout for a retry after an uncertain reply', async () => {
   expect(customerBookingService.groupBook.mock.calls[1][0]).toEqual(customerBookingService.groupBook.mock.calls[0][0]);
 });
 
+it('keeps the checkout and sends the customer to their appointments when a retry is refused by a changed shop policy', async () => {
+  const timeout = new Error('timed out'); timeout.name = 'TimeoutError';
+  customerBookingService.groupBook.mockRejectedValueOnce(timeout).mockRejectedValueOnce(new Error('GROUP_PAY_AT_SHOP_ONLY'));
+  mount();
+  await screen.findByRole('heading', { name: en.groupBooking.title });
+  add('Haircut', 2);
+  const selects = screen.getAllByRole('combobox');
+  fireEvent.change(selects[0], { target: { value: 'me' } });
+  fireEvent.change(selects[1], { target: { value: 'p-ali' } });
+  fireEvent.click(await screen.findByLabelText('9:00 AM'));
+  fireEvent.click(screen.getByRole('button', { name: 'Book for 2 people' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(en.groupBooking.errors.UNCERTAIN);
+  fireEvent.click(screen.getByRole('button', { name: en.groupBooking.checkAgain }));
+  expect(await screen.findByText(en.groupBooking.errors.UNCERTAIN_EXPIRED)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: en.groupBooking.viewAppointments })).toHaveAttribute('href', '/customer/account');
+  expect(screen.getByRole('button', { name: 'Book for 2 people' })).toBeDisabled();
+  expect(screen.getByLabelText(en.groupBooking.notesLabel)).toBeDisabled();
+  expect(customerBookingService.accountProof).toHaveBeenCalledTimes(1);
+  expect(customerBookingService.groupBook).toHaveBeenCalledTimes(2);
+});
+
+it('shows a first-attempt payment refusal plainly and allows a fresh checkout', async () => {
+  customerBookingService.groupBook.mockRejectedValueOnce(new Error('GROUP_PAY_AT_SHOP_ONLY')).mockResolvedValueOnce({ groupId: 'g', bookings: [] });
+  mount();
+  await screen.findByRole('heading', { name: en.groupBooking.title });
+  add('Haircut', 2);
+  const selects = screen.getAllByRole('combobox');
+  fireEvent.change(selects[0], { target: { value: 'me' } });
+  fireEvent.change(selects[1], { target: { value: 'p-ali' } });
+  fireEvent.click(await screen.findByLabelText('9:00 AM'));
+  fireEvent.click(screen.getByRole('button', { name: 'Book for 2 people' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(en.groupBooking.errors.GROUP_PAY_AT_SHOP_ONLY);
+  expect(screen.getByRole('button', { name: 'Book for 2 people' })).not.toBeDisabled();
+});
+
 it('asks guests to sign in and renders right to left in Arabic', async () => {
   signedIn = false;
   await i18n.changeLanguage('ar');

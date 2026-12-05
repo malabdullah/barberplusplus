@@ -61,6 +61,25 @@ revoke all on function private.group_booking_step(integer) from public,anon,auth
 grant execute on function private.group_booking_step(integer) to service_role;
 grant execute on function private.customer_saved_person_name(text) to service_role;
 
+-- Groups are paid at the shop. Hosted Test's payment overlay records which
+-- methods each shop accepts (payments_test.shop_payment_method); where it is
+-- not installed, as in production, every shop is paid at the shop and this
+-- returns false. The shared lock is the one the overlay takes for an online
+-- booking, and the method change takes it exclusively, so a change cannot
+-- slip between this check and the group's insert.
+create function private.customer_group_shop_online_only(p_shop uuid) returns boolean
+language plpgsql security definer set search_path='' as $$
+declare method text;
+begin
+  if p_shop is null or pg_catalog.to_regprocedure('payments_test.shop_payment_method(uuid)') is null then return false; end if;
+  perform pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(p_shop::text,71428));
+  execute 'select payments_test.shop_payment_method($1)' into method using p_shop;
+  return method is not distinct from 'online';
+end;
+$$;
+revoke all on function private.customer_group_shop_online_only(uuid) from public,anon,authenticated,service_role;
+grant execute on function private.customer_group_shop_online_only(uuid) to service_role;
+
 -- Actions:
 --   slots: start times where every person fits back to back.
 --   book:  all-or-nothing; any failure (a taken time, a changed price) books nobody.
@@ -126,6 +145,9 @@ begin
   end if;
 
   if n>cap then raise exception 'GROUP_TOO_LARGE'; end if;
+  -- Checked only for a new group, after a stored one was returned above, and
+  -- for every client: a shop taking online payment only refuses groups.
+  if private.customer_group_shop_online_only((p_data->>'branch_id')::uuid) then raise exception 'GROUP_PAY_AT_SHOP_ONLY'; end if;
   -- Prices and durations come from the same quote a single booking uses.
   for i in 0..n-1 loop
     person:=people->i;

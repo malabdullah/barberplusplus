@@ -91,7 +91,7 @@ export default function GroupBooking() {
   }, [requestKey]);
   // A changed plan needs a fresh checkout; an unchanged one may be retried.
   const namesKey = JSON.stringify(grouped.people.map(person => person.key === ME ? null : personLabel(person.key)));
-  useEffect(() => { if (error !== 'UNCERTAIN') pending.current = null; }, [requestKey, time, notes, namesKey]);
+  useEffect(() => { if (error !== 'UNCERTAIN' && error !== 'UNCERTAIN_EXPIRED') pending.current = null; }, [requestKey, time, notes, namesKey]);
   const changeQuantity = (serviceId, delta) => {
     const next = { ...quantities, [serviceId]: Math.max(0, Math.min(maxPeople, (quantities[serviceId] || 0) + delta)) };
     if (!next[serviceId]) delete next[serviceId];
@@ -118,8 +118,10 @@ export default function GroupBooking() {
       catch (failure) {
         // A timed-out or failed reply may still have committed: never start a new checkout blindly.
         if (failure.name === 'TimeoutError' || failure.name === 'AbortError' || failure instanceof TypeError || failure.message === 'UNAVAILABLE') throw new Error('UNCERTAIN', { cause: failure });
-        // The signed checkout expired while uncertain: only the account can tell.
-        if (error === 'UNCERTAIN' && ['VERIFICATION_REQUIRED', 'AUTH_REQUIRED'].includes(failure.message)) throw new Error('UNCERTAIN_EXPIRED', { cause: failure });
+        // A retry after an uncertain reply that is refused (an expired checkout,
+        // or a shop policy that changed since) cannot show whether the first
+        // attempt committed: only the account can tell, so keep the checkout.
+        if (error === 'UNCERTAIN') throw new Error('UNCERTAIN_EXPIRED', { cause: failure });
         throw failure;
       }
       // Saving new names is a convenience; the bookings already stand.
@@ -129,7 +131,7 @@ export default function GroupBooking() {
       setReceipt(result); pending.current = null;
     } catch (failure) {
       setError(failure.message || 'UNAVAILABLE');
-      if (failure.message !== 'UNCERTAIN') pending.current = null;
+      if (failure.message !== 'UNCERTAIN' && failure.message !== 'UNCERTAIN_EXPIRED') pending.current = null;
       if (failure.message === 'UNCERTAIN_EXPIRED') setLocked(true);
     } finally { setBusy(false); }
   };

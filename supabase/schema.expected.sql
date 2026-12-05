@@ -1339,6 +1339,9 @@ begin
   end if;
 
   if n>cap then raise exception 'GROUP_TOO_LARGE'; end if;
+  -- Checked only for a new group, after a stored one was returned above, and
+  -- for every client: a shop taking online payment only refuses groups.
+  if private.customer_group_shop_online_only((p_data->>'branch_id')::uuid) then raise exception 'GROUP_PAY_AT_SHOP_ONLY'; end if;
   -- Prices and durations come from the same quote a single booking uses.
   for i in 0..n-1 loop
     person:=people->i;

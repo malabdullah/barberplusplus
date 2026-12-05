@@ -381,12 +381,10 @@ export function createCustomerBookingHandler(deps: Dependencies) {
           return reply(400, { error: 'INVALID_SELECTION' });
         }
         const base: Body = { branch_id: body.branchId, barber_id: body.barberId, date: body.date };
-        // Group visits are paid at the shop. A shop that takes online payment
-        // only cannot accept one.
-        if (applyShopPolicy) {
-          const quote = await deps.booking('shop-payment-slots', { ...base, service_ids: people[0].serviceIds }) as Body;
-          if (quote.pay_at_shop === false) return reply(409, { error: 'GROUP_PAY_AT_SHOP_ONLY' });
-        }
+        // Group visits are paid at the shop. customer_group_booking refuses a
+        // new group at a shop taking online payment only, for every client and
+        // inside the booking transaction, after returning a stored group to a
+        // retry; so no payment check runs here, before recovery.
         if (body.action === 'group-slots') {
           return reply(200, await deps.groupBooking('slots', { ...base, people: people.map(person => ({ service_ids: person.serviceIds })) }));
         }
@@ -517,6 +515,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       if (/BILLING_BOOKING_UNAVAILABLE/.test(message)) return reply(409, { error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' });
       if (/SELF_BOOKING_NOT_ALLOWED/.test(message)) return reply(409, { error: 'SELF_BOOKING_NOT_ALLOWED' });
       if (/GROUP_TOO_LARGE/.test(message)) return reply(400, { error: 'GROUP_TOO_LARGE' });
+      if (/GROUP_PAY_AT_SHOP_ONLY/.test(message)) return reply(409, { error: 'GROUP_PAY_AT_SHOP_ONLY' });
       if (/INVALID_PERSON_NAME/.test(message)) return reply(400, { error: 'INVALID_PERSON_NAME' });
       // During a pause an online-only shop refuses pay at the shop; say that
       // online payment is paused rather than that the shop changed its methods.

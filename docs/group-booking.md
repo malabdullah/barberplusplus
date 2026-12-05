@@ -28,7 +28,7 @@ applied to hosted Test and not in production. The owner approved building it on
 | All or nothing | One database transaction. If any person's time, price, duration or the shop's policy fails, nobody is booked. The whole padded visit must be free when booking. |
 | Retries | Each person's booking ID derives from the signed checkout (HMAC). A retry of the same checkout returns the stored bookings before any other check, so an uncertain reply never creates a second group. The website freezes the form while a reply is uncertain. |
 | Each person | An ordinary booking through `customer_booking`/`native_customer_booking`: own services, price, duration, status, completion, payment method, rating and cancellation. `group_id` (the first booking's ID) and a copy of `person_name` link them. The booker is the customer on every booking. |
-| Payment | Pay at the shop only. On hosted Test, a shop that takes online payment only refuses group booking with `GROUP_PAY_AT_SHOP_ONLY`. |
+| Payment | Pay at the shop only. On hosted Test, a shop that takes online payment only refuses new group times and bookings with `GROUP_PAY_AT_SHOP_ONLY`, for every client. `customer_group_booking` checks it inside the booking transaction, after returning a stored group to a retry and under the shop's payment-method lock, through `private.customer_group_shop_online_only`. That helper looks up the Test payment overlay (`payments_test.shop_payment_method`) only if it is installed; production has no overlay, so every shop is pay at the shop there. A website retry that is refused after an uncertain reply keeps the checkout and sends the customer to their appointments. |
 | Group fields | Set only by `customer_group_booking` through a transaction-local map read by the `apply_booking_group` trigger; later updates cannot change them. Customer deletion clears `person_name`. |
 | Staff | Appointment lists show the person's name with a "Group · booked by …" tag. Nothing else changes for staff. |
 | History | Account history shows "For Ali · group booking". Book again and cancel work per person with the existing actions. |
@@ -48,5 +48,4 @@ applied to hosted Test and not in production. The owner approved building it on
 - One confirmation email, push and staff notification per person, not one per group.
 - Moving or cancelling the whole group at once is not offered; each person is changed separately.
 - Side by side with different barbers, manager-created groups and online payment for groups are not built.
-- On hosted Test the pay-at-shop check runs in the gateway before booking; a shop switching to online-only in that instant could still receive an unpaid group booking.
 - The padded visit is capped at 480 minutes (the booking window limit).

@@ -535,13 +535,47 @@ Deno.test('group booking rejects malformed people and maps group errors', async 
   assert((await make()(request({ action: 'group-slots', ...group, people: [one, one] }))).status === 404, 'missing dependency stays unavailable');
 });
 
-Deno.test('group booking refuses shops that take online payment only', async () => {
+Deno.test('a group retry after a lost reply recovers the stored group though the shop turned online-only; a new group is refused', async () => {
   const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const cloudAccessKey = 'test-gateway-secret-with-enough-characters';
-  let booked = false; const actions: string[] = [];
+  // Mirrors customer_group_booking: a stored group is returned first, then the
+  // current shop payment method is checked for a new group only.
+  let method = 'at_shop'; const stored = new Map<string, Record<string, unknown>>(); const singleActions: string[] = [];
+  const groupBooking = async (action: string, data: Record<string, unknown>) => {
+    const people = data.people as Record<string, unknown>[];
+    const ids = people.map(person => String(person.id ?? ''));
+    if (action === 'book' && ids.every(id => stored.has(id))) return { group_id: ids[0], bookings: ids.map(id => stored.get(id)) };
+    if (method === 'online') throw Error('P0001 GROUP_PAY_AT_SHOP_ONLY');
+    if (action === 'slots') return { slots: ['10:00'] };
+    ids.forEach((id, index) => stored.set(id, { id, person_name: people[index].person_name }));
+    return { group_id: ids[0], bookings: ids.map(id => stored.get(id)) };
+  };
   const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey, shopPaymentPolicy: true,
-    booking: async (action: string) => { actions.push(action); return { pay_at_shop: false, slots: [] }; }, groupBooking: async () => { booked = true; return {}; } });
-  const response = await handler(new Request(appUrl, { method: 'POST', headers: { Origin: appUrl, 'x-cloud-test-key': cloudAccessKey, 'x-barber-test-web': '1' },
-    body: JSON.stringify({ action: 'group-slots', branchId: selection.branchId, barberId: selection.barberId, date: selection.date, people: [{ serviceIds: selection.serviceIds }, { serviceIds: selection.serviceIds }] }) }));
-  assert(response.status === 409 && (await response.json()).error === 'GROUP_PAY_AT_SHOP_ONLY');
-  assert(!booked && actions.join() === 'shop-payment-slots');
+    customer: async (token: string) => token === 'customer-token' ? { id: 'customer', session_id: 'session', name: 'Account Name', phone: '50000099', countryCode: '+965' } : null,
+    booking: async (action: string) => { singleActions.push(action); return { pay_at_shop: method !== 'online', slots: [] }; }, groupBooking });
+  const call = (body: unknown, web = true) => handler(new Request(appUrl, { method: 'POST', body: JSON.stringify(body),
+    headers: { Origin: appUrl, 'x-cloud-test-key': cloudAccessKey, authorization: 'Bearer customer-token', ...(web ? { 'x-barber-test-web': '1' } : {}) } }));
+  const people = [{ serviceIds: selection.serviceIds, name: null }, { serviceIds: selection.serviceIds, name: 'Ali' }];
+  const group = { action: 'group-book', branchId: selection.branchId, barberId: selection.barberId, date: selection.date, time: '10:00', people };
+  const proof = await (await call({ action: 'account-proof' })).json();
+  const first = await call({ ...group, verification: proof.verification });
+  assert(first.status === 200, 'first confirmation is stored');
+  const original = await first.json();
+  assert(stored.size === 2);
+  // The reply above is lost; the shop then switches to online payment only.
+  method = 'online';
+  const retry = await call({ ...group, verification: proof.verification });
+  assert(retry.status === 200, 'the identical signed retry recovers the stored group');
+  strict.deepEqual(await retry.json(), original);
+  assert(stored.size === 2, 'recovery books nobody new');
+  // A fresh checkout under the same policy is refused, from the website and
+  // from a client that sends no payment capability marker.
+  for (const web of [true, false]) {
+    const fresh = await (await call({ action: 'account-proof' }, web)).json();
+    const refused = await call({ ...group, verification: fresh.verification }, web);
+    assert(refused.status === 409 && (await refused.json()).error === 'GROUP_PAY_AT_SHOP_ONLY');
+    const slots = await call({ action: 'group-slots', branchId: selection.branchId, barberId: selection.barberId, date: selection.date, people }, web);
+    assert(slots.status === 409 && (await slots.json()).error === 'GROUP_PAY_AT_SHOP_ONLY');
+  }
+  assert(stored.size === 2, 'a refused group books nobody');
+  assert(!singleActions.includes('shop-payment-slots'), 'no gateway payment check runs before recovery');
 });
