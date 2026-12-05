@@ -66,9 +66,16 @@ export function favouritePromptBookingIds(bookings) {
   const latest = new Map();
   for (const booking of bookings) {
     if (booking.status !== 'completed' || !isFavouriteTarget(booking.barber_id)) continue;
-    const key = `${booking.date}T${String(booking.time).slice(0, 5)}`;
+    // Kuwait-local YYYY-MM-DD and HH:MM compare as strings. A missing or
+    // malformed time counts as the start of that day; equal times fall back to
+    // the booking ID so the choice never depends on list order.
+    const time = /^\d{2}:\d{2}/.test(booking.time ?? '') ? booking.time.slice(0, 5) : '00:00';
+    const key = `${booking.date ?? ''}T${time}`;
+    const id = String(booking.id ?? '');
     const current = latest.get(booking.barber_id);
-    if (!current || key > current.key) latest.set(booking.barber_id, { key, id: booking.id, good: Number(booking.barber_rating) >= 4 });
+    if (!current || key > current.key || (key === current.key && id > current.id)) {
+      latest.set(booking.barber_id, { key, id, good: Number(booking.barber_rating) >= 4 });
+    }
   }
   return new Set([...latest.values()].filter(item => item.good).map(item => item.id));
 }

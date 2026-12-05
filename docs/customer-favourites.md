@@ -41,7 +41,11 @@ needed, and none can remove a favourite except an explicit heart tap.
 - **After a good visit.** In past visits, the latest completed visit with each
   barber shows "Add <barber> to your favourites?" when that visit's barber rating
   is 4 or 5 and the barber is not saved. The latest completed visit is chosen
-  first; an older good rating never counts if that visit is unrated or rated lower. "Also save <shop>" is ticked by default.
+  first; an older good rating never counts if that visit is unrated or rated
+  lower. A visit with no time counts as the start of its day, and equal times
+  are settled by booking ID. The offer shows only once that latest visit can be
+  rated (its end time has passed), so a visit completed early shows no offer
+  until then. "Also save <shop>" is ticked by default.
   The save is sequential (barber, then shop) and stops if the account changes.
   "Not now" is stored on the browser per account and barber for 90 days, under
   `barber-customer-favourite-prompt-dismissed`; sign-out and account changes clear it.
@@ -59,5 +63,8 @@ needed, and none can remove a favourite except an explicit heart tap.
   be booked, it opens `/customer/favourites` and writes no draft. If a booking is
   already in progress, the same "Start a new booking?" choice as shared booking
   links appears, and the draft is kept unless the customer picks Start new booking.
+  Keep current booking opens `/book`; dismissing the choice (Escape or the back
+  gesture) keeps the draft and stays on Home. While an online payment is still
+  being confirmed, Book again opens its status on `/book` and writes no draft.
 
 Native clients can mirror these with the same request contract.

@@ -28,7 +28,8 @@ export default function YourBarbers() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { setOpening(''); setFailed(''); setPending(null); }, [customer?.id]);
   const shown = homeFavourites(items);
-  if (authLoading || loading || error || !customer || !shown.length) return null;
+  const hidden = authLoading || loading || error || !customer || !shown.length;
+  if (hidden && !pending) return null;
   const display = (en, ar) => shopWording((arabic && ar) || en || '');
   const start = draft => {
     forgetBookingReturn(); saveBookingReceipt(null); saveBookingDraft(draft);
@@ -36,12 +37,16 @@ export default function YourBarbers() {
   };
   // Keep resumes the booking in progress exactly as it was saved.
   const keep = () => { setPending(null); navigate('/book'); };
+  // Dismissing (Escape, back gesture) keeps the booking in progress and stays on Home.
+  const dismiss = () => setPending(null);
   const book = async item => {
     if (opening) return;
     const owner = customer.id;
     setOpening(item.targetId); setFailed('');
     try {
-      const { customerBookingService } = await import('../../services/customerBooking.service');
+      const [{ customerBookingService }, { pendingPaymentKey }] = await Promise.all([
+        import('../../services/customerBooking.service'), import('./BookingPaymentReturn'),
+      ]);
       const catalog = await customerBookingService.getCatalog();
       // Ignore a slow reply after an account switch or after leaving Home.
       if (owner !== account.current || !mounted.current) return;
@@ -49,13 +54,16 @@ export default function YourBarbers() {
       // Recheck against the fresh catalogue: a favourite that moved or stopped
       // taking bookings goes to the favourites page, and no draft is written.
       if (!favouriteDraftBookable(item, draft)) { navigate('/customer/favourites'); return; }
+      // An online payment still being confirmed owns /book: show its status and write nothing.
+      if (pendingPaymentKey()) { navigate('/book'); return; }
       // Never overwrite a booking in progress without the customer's choice.
       if (hasBookingSelection(readBookingReturnDraft() || readBookingDraft())) { setPending(draft); return; }
       start(draft);
     } catch { if (owner === account.current && mounted.current) setFailed(item.targetId); }
     finally { if (owner === account.current && mounted.current) setOpening(''); }
   };
-  return <section className="yb-section" aria-labelledby="yb-title">
+  // The dialog sits outside the row so an open choice survives a favourites reload.
+  return <>{!hidden && <section className="yb-section" aria-labelledby="yb-title">
     <header className="yb-heading">
       <h2 id="yb-title">{tr('yourBarbers')}</h2>
       <Link to="/customer/favourites" className="yb-see-all">{tr('seeAll')}<ArrowRight size={16} aria-hidden="true" /></Link>
@@ -74,6 +82,7 @@ export default function YourBarbers() {
         {failed === item.targetId && <p className="yb-error" role="alert">{tr('bookingError')}</p>}
       </li>;
     })}</ul>
-    <ReplaceBookingDialog id="yb-replace" open={Boolean(pending)} onKeep={keep} onReplace={() => { const draft = pending; setPending(null); if (draft) start(draft); }} />
-  </section>;
+  </section>}
+    <ReplaceBookingDialog id="yb-replace" open={Boolean(pending)} onKeep={keep} onDismiss={dismiss} onReplace={() => { const draft = pending; setPending(null); if (draft) start(draft); }} />
+  </>;
 }

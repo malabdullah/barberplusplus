@@ -73,6 +73,16 @@ it('picks the latest completed visit first, so an older five-star visit never of
   // Same day: the later time is the latest visit.
   expect([...favouritePromptBookingIds([{ ...visit('late', '2026-12-01', null), time: '19:00:00' }, visit('early', '2026-12-01', 5)])]).toEqual([]);
 });
+it('treats a missing time as the start of the day and breaks ties by booking ID, not list order', () => {
+  const visit = (id, time, barber_rating) => ({ id, barber_id: barberA, date: '2026-12-01', time, barber_rating, status: 'completed' });
+  // A null time no longer sorts after every real time that day.
+  expect([...favouritePromptBookingIds([visit('timed', '18:00:00', 5), visit('untimed', null, null)])]).toEqual(['timed']);
+  expect([...favouritePromptBookingIds([visit('untimed', undefined, null), visit('timed', '09:00', 5)])]).toEqual(['timed']);
+  // Same date and time: the same visit wins whatever the order.
+  const a = visit('b-2', '18:00:00', 5); const b = visit('a-1', '18:00:00', null);
+  expect([...favouritePromptBookingIds([a, b])]).toEqual(['b-2']);
+  expect([...favouritePromptBookingIds([b, a])]).toEqual(['b-2']);
+});
 import { favouriteDraftBookable } from './customerFavourites';
 it('treats a favourite as bookable only when the fresh catalogue still lists it at the saved shop', () => {
   const catalog = { branches: [{ id: 'shop', city: 'Salmiya' }, { id: 'shop2', city: 'Salmiya' }], barbers: [{ id: 'barber', branchId: 'shop', serviceIds: ['hair'] }], services: [{ id: 'hair', branchId: 'shop' }] };
