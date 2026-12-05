@@ -263,3 +263,21 @@ Deno.test('while subscriptions are paused, read and check hide the checkout link
   assertEquals(open.paymentsPaused, undefined);
   assertEquals(open.attempt.checkoutUrl, pending.checkoutUrl);
 });
+
+Deno.test('a refused capacity purchase is a business answer (409), not an outage', async () => {
+  const f = fixture({ manager: () => Promise.reject(new Error('MYFATOORAH_CAPACITY_UNAVAILABLE')) });
+  const refused = await f.send({ action: 'quote', kind: 'capacity', count: 5 });
+  assertEquals(refused.status, 409);
+  assertEquals(await refused.json(), { error: 'MYFATOORAH_CAPACITY_UNAVAILABLE' });
+  assertEquals(f.captures, 0);
+  // Real outages still answer 503 and are still reported.
+  const down = fixture({ manager: () => Promise.reject(new Error('MYFATOORAH_UNAVAILABLE')) });
+  assertEquals((await down.send({ action: 'read' })).status, 503);
+});
+
+Deno.test('a capacity start refused near the end of the term is 409 and never reaches the provider', async () => {
+  const f = fixture({ manager: () => Promise.reject(new Error('MYFATOORAH_CAPACITY_UNAVAILABLE')) });
+  assertEquals((await f.send({ action: 'start' })).status, 409);
+  assertEquals(f.calls.some(c => c.action === 'claim-create' || c.options?.method === 'POST'), false);
+  assertEquals(f.captures, 0);
+});
