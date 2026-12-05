@@ -1,4 +1,5 @@
 import { PAYMENTS_PAUSED, sandboxApi, sandboxProject, sandboxSite } from '../_shared/payment-controls.ts';
+import { parsePaymentChoice, type PaymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 
 export const testProject = sandboxProject;
 export const testSite = sandboxSite;
@@ -12,6 +13,8 @@ type Config = {
   manager: (token: string, action: string, data: Payload) => Promise<any>;
   provider: (action: string, id: string, data: Payload) => Promise<any>;
   fetcher?: typeof fetch;
+  // Methods enabled on the MyFatoorah account, offered on the billing page.
+  methods?: PaymentMethodCatalog;
 };
 
 function withoutCheckout(value: Payload) {
@@ -84,6 +87,16 @@ export function createHandler(config: Config) {
 
   async function create(attempt: Payload) {
     if (!await config.provider('claim-create', attempt.id, {})) return attempt;
+    // The same method rule as `quote`, checked again here because a start can
+    // carry a quote the Function never issued (the database rebuilds and
+    // compares it, but does not know which methods the account offers). The
+    // claim above guarantees no invoice was requested for this attempt yet, so
+    // closing it now cannot leave a payment behind.
+    const method = parsePaymentChoice(attempt.quote?.paymentMethod ?? 'KNET');
+    if (config.methods && (!method || !await config.methods.allows(method))) {
+      await config.provider('create-rejected', attempt.id, {});
+      throw new Error('MYFATOORAH_METHOD_DISABLED');
+    }
     const expires = Math.min(Date.parse(attempt.createdAt) + 20 * 60000,
       attempt.quote.kind === 'capacity' ? Date.parse(attempt.quote.periodEnd) : Infinity);
     if (!Number.isFinite(expires) || expires <= Date.now() + 60000) {
@@ -171,8 +184,28 @@ export function createHandler(config: Config) {
       const body = await readBody(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('MYFATOORAH_INVALID');
       const { action, businessId, ...data } = body;
-      if (!['read', 'quote', 'start', 'check'].includes(action) || typeof businessId !== 'string') {
+      if (!['read', 'quote', 'start', 'check', 'methods'].includes(action) || typeof businessId !== 'string') {
         throw new Error('MYFATOORAH_INVALID');
+      }
+      // The methods to show, as rows: only to a manager the database allows to
+      // check out for this business, and none while new checkouts are paused.
+      if (action === 'methods') {
+        const current = await config.manager(token, 'read', { businessId });
+        // `known` false means the list could not be read: the page then offers
+        // KNET and card only. Nothing to offer is a known, empty list.
+        if (current?.eligible !== true || config.acceptsNew !== true || !config.methods) {
+          return reply({ methods: [], known: true, ...(config.acceptsNew !== true ? { paymentsPaused: true } : {}) });
+        }
+        return reply(await config.methods.lookup());
+      }
+      // A new quote binds its method, so it must be one MyFatoorah has switched
+      // on (or KNET/card when the list cannot be read). An omitted or null
+      // method is checked as KNET, the database's default; anything else that
+      // is not one of the four codes is malformed. The database also checks.
+      if (action === 'quote') {
+        const choice = data.paymentMethod === undefined || data.paymentMethod === null ? 'KNET' : parsePaymentChoice(data.paymentMethod);
+        if (!choice) throw new Error('MYFATOORAH_INVALID');
+        if (config.methods && !await config.methods.allows(choice)) throw new Error('MYFATOORAH_METHOD_DISABLED');
       }
       if (action === 'start') {
         if (config.acceptsNew !== true) throw new Error(PAYMENTS_PAUSED);

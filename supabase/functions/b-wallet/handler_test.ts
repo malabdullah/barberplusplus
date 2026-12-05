@@ -177,7 +177,7 @@ Deno.test('every reply states whether new top-ups are accepted, so the page foll
 
 Deno.test('top-up methods: listed only while accepting, an enabled pick goes straight to it, malformed picks are refused', async () => {
   const posts: Data[] = []; let creates = 0; const enabled = ['KNET', 'GOOGLE_PAY'];
-  const methods = { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) };
+  const methods = { list: () => Promise.resolve(enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any), lookup: () => Promise.resolve({ methods: enabled.map(code => ({ code, currency: 'KWD', logo: null })) as any, known: true }), allows: (c: any) => Promise.resolve(enabled.includes(c)), resolve: (c: any) => Promise.resolve(c && enabled.includes(c) ? c : null) };
   const make = (acceptsNew: boolean) => createWalletHandler({ acceptsNew, token: 'unit-test-token', methods: methods as any,
     allows: () => Promise.resolve(true), identify: () => Promise.resolve(identity),
     rpc: (action, rowId, data) => Promise.resolve(action === 'start' ? { id: rowId, state: 'creating', amountFils: String(data.amount_fils), create: true }

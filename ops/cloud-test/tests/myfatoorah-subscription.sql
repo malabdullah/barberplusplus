@@ -77,6 +77,11 @@ begin
  update auth.sessions set not_after=null where id=sid;
  q:=public.myfatoorah_test_manager('quote',jsonb_build_object('businessId',f.business_id,'count',3,'frequency','monthly','code',code_text,'paymentMethod','CARD'));
  if (q->>'totalFils')::bigint<>private.billing_price(3,'monthly')/2 or q->>'paymentMethod'<>'CARD' then raise exception 'CANONICAL_QUOTE'; end if; checks:=checks+1;
+ -- Apple Pay and Google Pay quotes are accepted and bound; anything else is refused.
+ perform pg_temp.mfa(public.myfatoorah_test_manager('quote',jsonb_build_object('businessId',f.business_id,'count',3,'frequency','monthly','code',code_text,'paymentMethod','APPLE_PAY'))->>'paymentMethod'='APPLE_PAY','Apple Pay quote is bound to its method');
+ perform pg_temp.mfa(public.myfatoorah_test_manager('quote',jsonb_build_object('businessId',f.business_id,'count',3,'frequency','monthly','code',code_text,'paymentMethod','GOOGLE_PAY'))->>'paymentMethod'='GOOGLE_PAY','Google Pay quote is bound to its method');
+ perform pg_temp.mfa(pg_temp.mfe(format('select public.myfatoorah_test_manager(''quote'',%L::jsonb)',jsonb_build_object('businessId',f.business_id,'count',3,'frequency','monthly','paymentMethod','AMEX')),'MYFATOORAH_INVALID'),'unsupported subscription method refused');
+ perform pg_temp.mfa(pg_temp.mfe(format('select public.myfatoorah_test_manager(''quote'',%L::jsonb)',jsonb_build_object('businessId',f.business_id,'count',3,'frequency','monthly','paymentMethod','apple_pay')),'MYFATOORAH_INVALID'),'method spelling is exact');
  begin
   perform public.myfatoorah_test_manager('start',jsonb_build_object('businessId',f.business_id,'count',3,'frequency','monthly','code',code_text,'paymentMethod','CARD','requestId',request_id,'quote',q||'{"totalFils":1}'));
   raise exception 'TAMPER_ALLOWED';

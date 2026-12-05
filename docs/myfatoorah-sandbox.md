@@ -161,7 +161,7 @@ Barber++ website, then goes straight to that method at MyFatoorah.
   attempt keeps its existing invoice and method; no second invoice is created.
 - Apple Pay is shown only where the browser reports `ApplePaySession`
   support. Native app requests never send a method and are unchanged.
-  Subscription checkout already lets the manager choose KNET or card.
+  Subscription checkout: see "Subscription checkout uses the same list" below.
 - Amounts, idempotency keys, server-side verification, refunds and the sweep are
   unchanged. No database change.
 
@@ -172,8 +172,12 @@ server inlines each method's MyFatoorah logo as a small `data:` image (only
 `https://*.myfatoorah.com`, PNG/JPEG/WebP/GIF/SVG, at most 24 KB, no token sent),
 so the Test Worker's image policy is unchanged; a missing logo shows a text badge.
 
-Hosted Test verification of the real method list and of a direct KNET and card
-payment is pending; until then this is GitHub-only.
+Hosted Test result (Codex check, 4 December 2026; Worker `e12df84a`,
+`customer-booking` v62, `b-wallet` v13): pay at the shop, KNET, card, an
+expired card, and a B-Wallet plus card split each produced one booking and one
+receipt. Not covered: Apple Pay, Google Pay, refunds from these flows, and the
+native apps. The code reached `main` in PR 209 (4 December 2026); Live payments
+stay off and every Live payment Function returns 404.
 
 One payment list, 4 December 2026 (owner request via Codex 032): booking review
 shows a single "Select payment method" group: Pay at the shop (only where the
@@ -183,3 +187,73 @@ provider row uses Pay now. A split shows the remainder and its own provider
 choice. While the list loads, a loading line replaces the rows and Pay now waits;
 if it cannot load, one clearly labelled fallback row sends the customer to
 MyFatoorah's own page. The pay-after-approval page uses the same list.
+
+## Subscription checkout uses the same list — 4 December 2026
+
+Owner request, 4 December 2026: manager subscription and extra-place checkout
+uses the same "Select payment method" card as customer booking, with the same
+rows and logos, offering only the methods enabled on the MyFatoorah account.
+
+- One shared component: `src/components/Payments/PaymentMethodPicker.jsx`
+  (moved from `components/Customer`) holds the rows, logos, loading line and
+  "can't load" fallback. Customer booking, pay-after-approval, B-Wallet top-up
+  and manager subscriptions all use it; the booking and pay-after-approval
+  pages share its `ProviderOptions` piece instead of repeating the
+  loading/rows/fallback logic. Behaviour of the customer pages is unchanged,
+  except that the pay-after-approval split section now also shows the loading
+  line while the list loads, as booking already did.
+- `myfatoorah-subscription` adds a `methods` action. It first runs the same
+  database `read` check as the page (signed-in manager allowed to check out for
+  that business) and returns `{ methods, known }`. `known: true` means
+  MyFatoorah's list was read (even an empty one); `known: false` means the
+  lookup failed. Anyone else, and everyone while subscription payments are
+  paused, gets an empty known list (with `paymentsPaused: true` while paused,
+  so the page shows the paused message). A website reply without `known`
+  (an older Function) counts as read when it lists at least one method.
+- A subscription always pays with a named method. A read list that offers
+  nothing usable on this device (empty, or Apple Pay alone on a browser
+  without Apple Pay) shows "No payment method is available on this device
+  right now." and "Review total" stays disabled (while paused, the paused
+  message is shown instead). Only a failed lookup offers KNET and card
+  (assumed enabled on every account; if one is not, MyFatoorah refuses the
+  invoice and nothing is charged). Until the list loads "Review total" waits.
+  A refused method shows "This payment method is not available right now.
+  Choose another one." and creates nothing. Customer pages keep their own
+  rule: an empty or unreadable list sends the customer to MyFatoorah's choice
+  page, as before.
+- Start sends the method the quote bound, so it can never differ from the
+  quote (the database also refuses a mismatch).
+- The quote binds the method, as before. `quote` refuses a malformed method
+  (400) and a method it may not use (`MYFATOORAH_METHOD_DISABLED`, 409): when
+  the list was read, any method not on it (so an empty list allows nothing);
+  when the lookup failed, anything but KNET and card. An omitted or null
+  method is checked as KNET, the database's default, so it cannot reach a
+  disabled method by leaving the field out. Codex review, 4 December 2026
+  (mailbox 037), found the earlier version allowed all four codes for both an
+  empty and a failed list and skipped the check for an omitted method.
+  The same rule runs again in `start`, right after the Function claims a new
+  attempt's single invoice creation and before any MyFatoorah request, because
+  a start can carry a quote the Function never issued (for example one built in
+  the browser or quoted straight through the database). A refused method closes
+  that attempt as failed (`create-rejected`, nothing was sent to MyFatoorah)
+  and returns `MYFATOORAH_METHOD_DISABLED`. An attempt whose creation was
+  already claimed, a pending attempt, a resume or a reconciliation is never
+  re-checked, so nothing already created is hidden or duplicated. A method switched off on the MyFatoorah
+  account within the 10-minute list cache can still reach MyFatoorah, which
+  refuses it; no charge results. Changing method clears the quote, so a new
+  quote and a new request are needed.
+- Apple Pay and Google Pay now pass the database quote check. Hosted-Test-only
+  migration `20261204200000_myfatoorah_subscription_payment_methods.sql`
+  rewrites the single `payment_method not in ('KNET','CARD')` check inside
+  `myfatoorah_test.manager_api` to also accept `APPLE_PAY` and `GOOGLE_PAY`,
+  does nothing if already applied, and stops if the original check is missing
+  or appears more than once. Grants,
+  ownership and `security definer` are kept (rehearsed in a rolled-back
+  transaction on hosted Test, 4 December 2026). Amounts, idempotency keys
+  (`barber-test-<attempt>`), single-attempt rules and server-side verification
+  are unchanged. Rehearsed again after the re-run guard: running it twice in
+  one rolled-back transaction applied once and left the live function as it
+  was.
+- Apple Pay and Google Pay have not been paid end to end on hosted Test for
+  customers or subscriptions: unknown until tested.
+- Hosted Test deployment and verification of this change: pending (Codex).

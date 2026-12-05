@@ -1,8 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabase';
 import { appConfig, subscriptionPaymentsEnabled } from '../../lib/runtimeConfig';
+import PaymentMethodPicker, { usePaymentMethodList } from '../Payments/PaymentMethodPicker';
+
+// A subscription always pays with a named method. When the account's list
+// cannot be read, KNET and card (the methods every account has) are offered.
+// When it was read but offers nothing usable here (for example Apple Pay alone
+// on a browser without Apple Pay), nothing is offered and Review is disabled;
+// the server refuses the same quotes.
+const FALLBACK_METHODS = [{ code: 'KNET', currency: 'KWD', logo: null }, { code: 'CARD', currency: 'KWD', logo: null }];
 
 export const showMyFatoorahTest = appConfig.environment === 'cloud-test'
   && appConfig.cloudTestProjectRef === 'qvkucvcjmojjbphlzlks'
@@ -39,7 +47,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
   const [count, setCount] = useState(null);
   const [frequency, setFrequency] = useState(business.nextFrequency || business.frequency);
   const [code, setCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('KNET');
+  const [chosenMethod, setChosenMethod] = useState('');
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,6 +58,16 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
   const request = useRef(null);
   const operation = useRef(false);
   const mounted = useRef(false);
+  // An older Function answers without `known`; a non-empty list from it was
+  // still read successfully.
+  const loadMethods = useCallback(() => checkout('methods', business.id).then(result => {
+    if (result.paymentsPaused === true && mounted.current) setServerPaused(true);
+    if (!Array.isArray(result.methods)) return { methods: [], known: false };
+    return { methods: result.methods, known: result.known === true || (result.known === undefined && result.methods.length > 0) };
+  }), [business.id]);
+  const [listedMethods, methodsStatus] = usePaymentMethodList(loadMethods, eligible);
+  const methods = methodsStatus === 'ready' ? listedMethods : methodsStatus === 'unavailable' ? FALLBACK_METHODS : [];
+  const paymentMethod = methods.some(method => method.code === chosenMethod) ? chosenMethod : methods[0]?.code || '';
 
   useEffect(() => {
     mounted.current = true;
@@ -95,7 +113,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
   const canQuote = !unresolved && minPlaces <= 100;
 
   async function run(action) {
-    if (operation.current) return;
+    if (operation.current || (action === 'quote' && !paymentMethod)) return;
     operation.current = true;
     setBusy(true);
     setError('');
@@ -109,7 +127,8 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
       } else if (action === 'start') {
         request.current ||= crypto.randomUUID();
         const response = await checkout('start', business.id, {
-          ...intent, requestId: request.current, quote, language: i18n.language,
+          ...intent, paymentMethod: quote.paymentMethod || intent.paymentMethod,
+          requestId: request.current, quote, language: i18n.language,
         });
         if (!mounted.current) return;
         setAttempt(response.attempt);
@@ -176,11 +195,10 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
       <p>{label('placesInUse', { active: business.count, paid: paidPlaces })}</p>
     </div>}
     {canQuote && <form className="subscription-form manager-billing-estimate" onSubmit={event => { event.preventDefault(); run('quote'); }}>
-      <label className="subscription-field">{label('paymentMethod')}
-        <select value={paymentMethod} disabled={busy} onChange={event => { setPaymentMethod(event.target.value); setQuote(null); }}>
-          <option value="KNET">KNET</option><option value="CARD">{label('card')}</option>
-        </select>
-      </label>
+      {methodsStatus === 'empty' && !paymentsAllowed
+        ? <p className="pm-note" role="status">{label('errors.PAYMENTS_PAUSED')}</p>
+        : <PaymentMethodPicker methods={methods} status={methodsStatus} value={paymentMethod} disabled={busy} name="subscription-method" compact
+          onChange={code => { setChosenMethod(code); setQuote(null); }}/>}
       {!termActive && <label className="subscription-field">{t('billingPreview.billingFrequency')}
         <select value={frequency} disabled={busy} onChange={event => { setFrequency(event.target.value); setQuote(null); }}>
           <option value="monthly">{t('billingPreview.monthly')}</option>
@@ -194,7 +212,7 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
       {!termActive && <label className="subscription-field">{t('subscriptionDesign.discountCode')}
         <input value={code} maxLength={24} disabled={busy} onChange={event => { setCode(event.target.value); setQuote(null); }}/>
       </label>}
-      <button type="submit" className="billing-secondary" disabled={busy}>{label(termActive ? 'reviewAdditionalPlaces' : 'review')}</button>
+      <button type="submit" className="billing-secondary" disabled={busy || !paymentMethod}>{label(termActive ? 'reviewAdditionalPlaces' : 'review')}</button>
     </form>}
     {quote && canQuote && (quote.kind === 'capacity') === termActive && <>
       <dl className="billing-review-rows" aria-live="polite">

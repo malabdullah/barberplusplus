@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 const assertEquals: typeof assert.deepEqual = assert.deepEqual;
 const assertRejects = assert.rejects;
 import { checkoutUrl, createHandler, fils, testSite } from './handler.ts';
+import { paymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const invoice = '1234567';
@@ -262,4 +263,123 @@ Deno.test('while subscriptions are paused, read and check hide the checkout link
   const open = await (await running.send({ action: 'read' })).json();
   assertEquals(open.paymentsPaused, undefined);
   assertEquals(open.attempt.checkoutUrl, pending.checkoutUrl);
+});
+
+Deno.test('billing lists enabled methods, refuses a disabled or malformed method at quote, and sends Apple Pay straight through', async () => {
+  const enabled = ['KNET', 'APPLE_PAY'];
+  const listed = enabled.map(code => ({ code, currency: 'KWD', logo: null }));
+  const methods = { list: () => Promise.resolve(listed), lookup: () => Promise.resolve({ methods: listed, known: true }),
+    allows: (c: string) => Promise.resolve(enabled.includes(c)), resolve: (c: string) => Promise.resolve(c) };
+  const quotes: any[] = [];
+  const f = fixture({ methods, manager: (_t: string, action: string, data: any) => {
+    if (action === 'quote') { quotes.push(data); return Promise.resolve({ totalFils: 22500, paymentMethod: data.paymentMethod }); }
+    return Promise.resolve({ eligible: true, attempt: { id, state: 'creating', createdAt: new Date().toISOString(),
+      quote: { totalFils: 22500, paymentMethod: 'APPLE_PAY' } } });
+  } });
+  assertEquals((await (await f.send({ action: 'methods' })).json()).methods.map((m: any) => m.code), ['KNET', 'APPLE_PAY']);
+  assertEquals((await f.send({ action: 'quote', paymentMethod: 'APPLE_PAY', count: 3 })).status, 200);
+  const disabled = await f.send({ action: 'quote', paymentMethod: 'CARD', count: 3 });
+  assertEquals([disabled.status, (await disabled.json()).error], [409, 'MYFATOORAH_METHOD_DISABLED']);
+  assertEquals((await f.send({ action: 'quote', paymentMethod: 'AMEX', count: 3 })).status, 400);
+  assertEquals(quotes.map(q => q.paymentMethod), ['APPLE_PAY']);
+  await f.send({ action: 'start', requestId: id });
+  const create = f.calls.find((c: any) => c.options?.method === 'POST');
+  assertEquals(JSON.parse(create.options.body).PaymentMethod, 'APPLE_PAY');
+  const paused = fixture({ methods, acceptsNew: false });
+  assertEquals(await (await paused.send({ action: 'methods' })).json(), { methods: [], known: true, paymentsPaused: true });
+  const outsider = fixture({ methods, manager: () => Promise.resolve({ eligible: false }) });
+  assertEquals(await (await outsider.send({ action: 'methods' })).json(), { methods: [], known: true });
+});
+
+// The real catalog with a synthetic MyFatoorah answer: a read list (even an
+// empty one) allows only its methods; a failed lookup allows KNET and card.
+function catalogFixture(answer: () => Response | Promise<Response>) {
+  const quotes: any[] = [];
+  const methods = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 'sandbox-only',
+    fetcher: (url: any) => String(url).endsWith('payment-methods') ? Promise.resolve(answer()) : Promise.reject(new Error('no logo')) });
+  const f = fixture({ methods, manager: (_t: string, action: string, data: any) => {
+    if (action === 'quote') { quotes.push(data); return Promise.resolve({ totalFils: 22500, paymentMethod: data.paymentMethod ?? 'KNET' }); }
+    return Promise.resolve({ eligible: true, attempt: null });
+  } });
+  const quote = async (paymentMethod?: unknown) => {
+    const response = await f.send({ action: 'quote', count: 3, ...(paymentMethod === undefined ? {} : { paymentMethod }) });
+    return [response.status, response.status === 200 ? 'ok' : (await response.json()).error];
+  };
+  return { f, quotes, quote };
+}
+const listing = (names: string[]) => Response.json({ IsSuccess: true, Data: { PaymentMethods: names.map(ApiName => ({ ApiName, CurrencyIso: 'KWD' })) } });
+const disabled = [409, 'MYFATOORAH_METHOD_DISABLED'];
+
+Deno.test('Apple Pay as the only account method: only Apple Pay can be quoted, an omitted method (KNET) is refused', async () => {
+  const { f, quotes, quote } = catalogFixture(() => listing(['ApplePay']));
+  assertEquals(await (await f.send({ action: 'methods' })).json(), { methods: [{ code: 'APPLE_PAY', currency: 'KWD', logo: null }], known: true });
+  assertEquals(await quote('KNET'), disabled);
+  assertEquals(await quote('CARD'), disabled);
+  assertEquals(await quote('GOOGLE_PAY'), disabled);
+  assertEquals(await quote(), disabled);
+  assertEquals(await quote(null), disabled);
+  assertEquals(await quote('APPLE_PAY'), [200, 'ok']);
+  assertEquals(quotes.map(q => q.paymentMethod), ['APPLE_PAY']);
+});
+
+Deno.test('a successful empty list allows no subscription quote at all', async () => {
+  for (const names of [[], ['Benefit']]) {
+    const { f, quotes, quote } = catalogFixture(() => listing(names));
+    assertEquals(await (await f.send({ action: 'methods' })).json(), { methods: [], known: true });
+    for (const method of ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY', undefined, null]) assertEquals(await quote(method), disabled);
+    assertEquals(quotes, []);
+  }
+});
+
+Deno.test('a failed lookup keeps the KNET/card fallback only, including an omitted method', async () => {
+  const failures = [() => new Response('down', { status: 502 }), () => Response.json({ IsSuccess: false }),
+    () => new Response('<html>', { status: 200 }), () => Response.json({ IsSuccess: true, Data: { PaymentMethods: 'x' } }),
+    () => { throw new TypeError('network'); }];
+  for (const answer of failures) {
+    const { f, quotes, quote } = catalogFixture(answer);
+    assertEquals(await (await f.send({ action: 'methods' })).json(), { methods: [], known: false });
+    assertEquals(await quote('APPLE_PAY'), disabled);
+    assertEquals(await quote('GOOGLE_PAY'), disabled);
+    assertEquals(await quote('KNET'), [200, 'ok']);
+    assertEquals(await quote('CARD'), [200, 'ok']);
+    assertEquals(await quote(), [200, 'ok']);
+    assertEquals(quotes.map(q => q.paymentMethod), ['KNET', 'CARD', undefined]);
+  }
+});
+
+Deno.test('a malformed method is refused before any quote, whatever the list', async () => {
+  const { quotes, quote } = catalogFixture(() => listing(['KNET', 'CARD']));
+  for (const method of ['', 'AMEX', 'apple_pay', 'knet', 3, true, ['KNET'], { code: 'KNET' }]) assertEquals(await quote(method), [400, 'MYFATOORAH_INVALID']);
+  assertEquals(await quote(), [200, 'ok']);
+  assertEquals(quotes.length, 1);
+});
+
+Deno.test('start re-checks a new attempt\'s method after claiming it and closes it before any MyFatoorah call', async () => {
+  const methods = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 'sandbox-only',
+    fetcher: () => Promise.resolve(listing(['ApplePay'])) });
+  for (const paymentMethod of ['KNET', 'CARD', 'GOOGLE_PAY', undefined, 'AMEX']) {
+    // A start that carries a quote the Function never issued.
+    const f = fixture({ methods, manager: () => Promise.resolve({ eligible: true, attempt: { id, state: 'creating',
+      createdAt: new Date().toISOString(), quote: { totalFils: 22500, ...(paymentMethod ? { paymentMethod } : {}) } } }) });
+    const response = await f.send({ action: 'start', requestId: id, paymentMethod });
+    assertEquals([response.status, (await response.json()).error], disabled);
+    assertEquals(f.calls.filter((c: any) => c.action).map((c: any) => c.action), ['claim-create', 'create-rejected']);
+    assertEquals(f.calls.filter((c: any) => c.options?.method === 'POST').length, 0);
+  }
+  const allowed = fixture({ methods, manager: () => Promise.resolve({ eligible: true, attempt: { id, state: 'creating',
+    createdAt: new Date().toISOString(), quote: { totalFils: 22500, paymentMethod: 'APPLE_PAY' } } }) });
+  assertEquals((await allowed.send({ action: 'start', requestId: id })).status, 200);
+  assertEquals(JSON.parse(allowed.calls.find((c: any) => c.options?.method === 'POST').options.body).PaymentMethod, 'APPLE_PAY');
+});
+
+Deno.test('an attempt whose creation was already claimed is never closed by the method re-check', async () => {
+  const methods = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 'sandbox-only',
+    fetcher: () => Promise.resolve(listing([])) });
+  const f = fixture({ methods, manager: () => Promise.resolve({ eligible: true, attempt: { id, state: 'creating',
+    createdAt: new Date().toISOString(), quote: { totalFils: 22500, paymentMethod: 'KNET' } } }) });
+  assertEquals((await f.send({ action: 'start', requestId: id })).status, 409);  // first start: closed, nothing sent
+  const again = await f.send({ action: 'start', requestId: id });  // claim now refused: returned as is
+  assertEquals(again.status, 200);
+  assertEquals(f.calls.filter((c: any) => c.action === 'create-rejected').length, 1);
+  assertEquals(f.calls.filter((c: any) => c.options?.method === 'POST').length, 0);
 });

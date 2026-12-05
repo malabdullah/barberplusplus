@@ -1,7 +1,8 @@
 import 'jsr:@supabase/functions-js@2.89.0/edge-runtime.d.ts';
 import { createTestBoundary } from '../_shared/test-boundary.ts';
 import { createHandler, testProject } from './handler.ts';
-import { paymentControlsFromEnv } from '../_shared/payment-controls.ts';
+import { paymentControlsFromEnv, sandboxApi } from '../_shared/payment-controls.ts';
+import { paymentMethodCatalog } from '../_shared/myfatoorah-methods.ts';
 import { withErrorReporting } from '../_shared/error-reporting.ts';
 
 const project = Deno.env.get('SUPABASE_URL') || '';
@@ -30,8 +31,10 @@ async function rpc(name: string, apiKey: string, token: string, args: unknown) {
   return data;
 }
 
+const token = Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '';
 Deno.serve(withErrorReporting('myfatoorah-subscription', enabled ? createHandler({
-  token: Deno.env.get('MYFATOORAH_SANDBOX_TOKEN') || '',
+  token,
+  methods: token ? paymentMethodCatalog({ api: sandboxApi, token }) : undefined,
   acceptsNew: controls.acceptsSubscriptions,
   allowsStaff: req => boundary.allows(req),
   manager: (token, action, data) => rpc('myfatoorah_test_manager', anonKey, token, { p_action: action, p_data: data }),

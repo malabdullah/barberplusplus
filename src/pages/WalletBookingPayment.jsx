@@ -5,8 +5,8 @@ import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { walletAmountFils, walletBooking, walletRpc } from '../services/bWallet.service';
 import { customerBookingService } from '../services/customerBooking.service';
 import { clearPendingPayment, onlinePaymentLink, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
-import { CreditCard, Split, Wallet } from 'lucide-react';
-import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, providerRows, useChosenMethod, usePaymentMethodList } from '../components/Customer/PaymentMethodPicker';
+import { Split, Wallet } from 'lucide-react';
+import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, ProviderOptions, useChosenMethod, usePaymentMethodList } from '../components/Payments/PaymentMethodPicker';
 import { reportMoney } from '../utils/reportFormatting';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import './CustomerBooking.css';
@@ -113,11 +113,9 @@ function PayApproved({ id }) {
       <p className="wallet-balance"><bdi>{money(total)}</bdi></p>
       <form onSubmit={pay}>
         <PaymentCard name="approved-tender" disabled={busy}>
-          {methodsStatus === 'loading' ? <p className="pm-note pm-loading" role="status">{t('customerBooking.onlinePayment.methodsLoading')}</p>
-            : offeredMethods.length ? providerRows(offeredMethods, { name: 'approved-tender', value: onlineMethod, active: tender === 'gateway', t,
-              onSelect: code => { setTender('gateway'); setOnlineMethod(code); } })
-            : <PaymentRow name="approved-tender" id="gateway" checked={tender==='gateway'} onSelect={() => setTender('gateway')}
-              logo={<IconLogo><CreditCard /></IconLogo>} label={t('customerBooking.onlinePayment.option')} detail={t('customerBooking.onlinePayment.methodsUnavailable')} />}
+          <ProviderOptions methods={offeredMethods} status={methodsStatus} name="approved-tender" value={onlineMethod}
+            active={tender === 'gateway'} onSelect={code => { setTender('gateway'); setOnlineMethod(code); }}
+            fallback={{ id: 'gateway', onSelect: () => setTender('gateway') }} />
           {chooseAll && <PaymentRow name="approved-tender" id="wallet" checked={tender==='wallet'} onSelect={() => setTender('wallet')}
             logo={<IconLogo><Wallet /></IconLogo>} label={tr('walletOnly')} detail={t('customerBooking.onlinePayment.walletBalance', { amount: money(balance) })} />}
           {chooseSplit && <PaymentRow name="approved-tender" id="split" checked={tender==='split'}
@@ -128,8 +126,7 @@ function PayApproved({ id }) {
             <input className="cb-input" id="approved-wallet-amount" inputMode="decimal" maxLength={10} value={splitAmount} onChange={event => setSplitAmount(event.target.value)} />
             {validSplit && <p className="cb-helper">{tr('split',{wallet:money(splitFils),card:money(total-splitFils)})}</p>}
             {validSplit && <PaymentMethodPicker compact name="approved-split-method" methods={offeredMethods} value={onlineMethod} onChange={setOnlineMethod}
-              disabled={busy} title={t('customerBooking.onlinePayment.remainderTitle', { amount: money(total-splitFils) })} />}
-            {validSplit && methodsStatus === 'unavailable' && <p className="pm-note" role="status">{t('customerBooking.onlinePayment.methodsUnavailable')}</p>}
+              status={methodsStatus} disabled={busy} title={t('customerBooking.onlinePayment.remainderTitle', { amount: money(total-splitFils) })} />}
           </div>}
         </PaymentCard>
         <button className="cb-primary" type="submit" disabled={busy || tender==='split' && !validSplit || cardPart && methodsStatus === 'loading'}>{tr('payNow')}</button>

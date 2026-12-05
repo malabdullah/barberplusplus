@@ -100,3 +100,38 @@ Deno.test('create fields go straight to the chosen method or keep the old hosted
   assert.deepEqual(methodFields('KNET'), { PaymentMethod: 'KNET' });
   assert.deepEqual(methodFields(null), { DisplayPaymentMethods: ['knet', 'card'] });
 });
+
+Deno.test('allows: a read list allows only its methods, a failed lookup only KNET and card', async () => {
+  let body: unknown = listing([{ ApiName: 'KNET', CurrencyIso: 'KWD' }]);
+  let status = 200;
+  let clock = 0;
+  const catalog = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 't', now: () => clock,
+    fetcher: () => Promise.resolve(Response.json(body, { status })) });
+  const next = () => { clock += 11 * 60_000; };
+  assert.equal(await catalog.allows('KNET'), true);
+  assert.equal(await catalog.allows('CARD'), false);
+  assert.deepEqual((await catalog.lookup()).known, true);
+  // Apple Pay is the only method on the account.
+  next(); body = listing([{ ApiName: 'ApplePay', CurrencyIso: 'KWD' }]);
+  assert.deepEqual(await Promise.all((['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY'] as const).map(c => catalog.allows(c))), [false, false, true, false]);
+  // A successful, empty list allows nothing.
+  next(); body = listing([]);
+  assert.deepEqual(await catalog.lookup(), { methods: [], known: true });
+  assert.deepEqual(await Promise.all((['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY'] as const).map(c => catalog.allows(c))), [false, false, false, false]);
+  // Only methods Barber++ does not support (or not in KWD) is also a known, empty list.
+  next(); body = listing([{ ApiName: 'Benefit', CurrencyIso: 'KWD' }, { ApiName: 'KNET', CurrencyIso: 'SAR' }]);
+  assert.deepEqual(await catalog.lookup(), { methods: [], known: true });
+  assert.equal(await catalog.allows('KNET'), false);
+  // A failed lookup (provider says no, bad status, unreadable body, network) allows KNET and card only.
+  for (const failure of [() => { body = { IsSuccess: false }; status = 200; }, () => { body = listing([]); status = 500; },
+    () => { body = 'not json'; status = 200; }, () => { body = { IsSuccess: true, Data: {} }; status = 200; }]) {
+    next(); failure();
+    assert.deepEqual(await catalog.lookup(), { methods: [], known: false });
+    assert.deepEqual(await Promise.all((['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY'] as const).map(c => catalog.allows(c))), [true, true, false, false]);
+  }
+  const offline = paymentMethodCatalog({ api: 'https://apitest.myfatoorah.com/v3/', token: 't',
+    fetcher: () => Promise.reject(new TypeError('network')) });
+  assert.deepEqual(await offline.lookup(), { methods: [], known: false });
+  assert.equal(await offline.allows('GOOGLE_PAY'), false);
+  assert.equal(await offline.allows('CARD'), true);
+});
