@@ -1280,7 +1280,7 @@ ALTER FUNCTION "public"."customer_favourites_api"("p_action" "text", "p_data" "j
 CREATE OR REPLACE FUNCTION "public"."customer_group_booking"("p_action" "text", "p_data" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
-    AS $$
+    AS $_$
 declare
   people jsonb:=p_data->'people';
   person jsonb;
@@ -1377,7 +1377,7 @@ begin
   perform set_config('barber.booking_group','',true);
   return jsonb_build_object('group_id',ids[1],'bookings',receipts);
 end;
-$$;
+$_$;
 ALTER FUNCTION "public"."customer_group_booking"("p_action" "text", "p_data" "jsonb") OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."customer_native_email_api"("p_action" "text", "p_data" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -3319,8 +3319,8 @@ CREATE TABLE IF NOT EXISTS "public"."admin_settings" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     CONSTRAINT "admin_settings_category_check" CHECK ((("category")::"text" = ANY (ARRAY[('general'::character varying)::"text", ('notifications'::character varying)::"text", ('security'::character varying)::"text", ('branding'::character varying)::"text", ('limits'::character varying)::"text", ('business_defaults'::character varying)::"text", ('booking_rules'::character varying)::"text", ('financial'::character varying)::"text", ('features'::character varying)::"text"]))),
-    CONSTRAINT "admin_settings_group_booking_max_people" CHECK (((("setting_key")::"text" <> 'customer_group_booking_max_people'::"text") OR (("jsonb_typeof"("setting_value") = 'number'::"text") AND (("setting_value")::"text" ~ '^[0-9]{1,2}$'::"text") AND ((("setting_value")::"text")::integer >= 2) AND ((("setting_value")::"text")::integer <= 10)))),
-    CONSTRAINT "admin_settings_saved_people_limit" CHECK (((("setting_key")::"text" <> 'customer_saved_people_limit'::"text") OR (("jsonb_typeof"("setting_value") = 'number'::"text") AND (("setting_value")::"text" ~ '^[0-9]{1,2}$'::"text") AND ((("setting_value")::"text")::integer >= 1) AND ((("setting_value")::"text")::integer <= 20))))
+    CONSTRAINT "admin_settings_group_booking_max_people" CHECK (((("setting_key")::"text" <> 'customer_group_booking_max_people'::"text") OR (("jsonb_typeof"("setting_value") = 'number'::"text") AND (("setting_value")::"text" ~ '^[0-9]{1,2}$'::"text") AND (((("setting_value")::"text")::integer >= 2) AND ((("setting_value")::"text")::integer <= 10))))),
+    CONSTRAINT "admin_settings_saved_people_limit" CHECK (((("setting_key")::"text" <> 'customer_saved_people_limit'::"text") OR (("jsonb_typeof"("setting_value") = 'number'::"text") AND (("setting_value")::"text" ~ '^[0-9]{1,2}$'::"text") AND (((("setting_value")::"text")::integer >= 1) AND ((("setting_value")::"text")::integer <= 20)))))
 );
 ALTER TABLE "public"."admin_settings" OWNER TO "postgres";
 CREATE TABLE IF NOT EXISTS "public"."areas" (
