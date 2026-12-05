@@ -91,6 +91,9 @@ export const customerAuthService = {
   async favourites() { return (await request('favourites-list', {}, true)).favourites; },
   async saveFavourite(kind, targetId) { return (await request('favourites-save', { kind, targetId }, true)).favourites; },
   async removeFavourite(kind, targetId) { return (await request('favourites-remove', { kind, targetId }, true)).favourites; },
+  async savedPeople() { return request('people-list', {}, true); },
+  async savePerson(name, personId) { return request('people-save', { name, ...(personId ? { personId } : {}) }, true); },
+  async removePerson(personId) { return request('people-remove', { personId }, true); },
   async socialProviders() {
     if (!customerFeaturesEnabled) return { google: false, apple: false };
     const response = await fetch(`${appConfig.supabaseUrl}/auth/v1/settings`, { headers: { apikey: appConfig.supabasePublishableKey }, signal: AbortSignal.timeout(10000) });

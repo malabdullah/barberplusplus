@@ -198,6 +198,12 @@ const web = createCustomerBookingHandler({
       service_names: serviceNames, package: b.package_snapshot, created_at: b.created_at, receiptEmail: b.customers?.email, shareUrl: await bookingShareUrl(b.id) };
   },
   },
+  groupBooking: async (action, data) => {
+    const result = await admin.rpc('customer_group_booking', { p_action: action, p_data: data });
+    if (result.error) throw Error(`${result.error.code} ${result.error.message}`);
+    if (action !== 'book') return result.data;
+    return { ...result.data, bookings: await Promise.all(result.data.bookings.map(async (item: Record<string, unknown>) => ({ ...item, shareUrl: await bookingShareUrl(String(item.id)) }))) };
+  },
   booking: async (action, data) => {
     const shopPayment = ['book-at-shop', 'shop-payment-slots'].includes(action);
     const result = await admin.rpc(shopPayment ? 'test_shop_booking' : bookingRPC(action), {

@@ -6,7 +6,7 @@ import { functionFetch } from '../lib/functionFetch';
 
 const request = async (action, body = {}) => {
   if (!customerFeaturesEnabled) throw new Error('NOT_AVAILABLE');
-  const token = action.startsWith('discovery-') || action === 'phone-confirm' || action === 'account-proof' || action === 'book' || action === 'online-start' || action === 'online-check' || action === 'online-request-approval' || action === 'online-approval-checkout' || action === 'claim-booking' ? await customerBookingToken() : '';
+  const token = action.startsWith('discovery-') || action === 'phone-confirm' || action === 'account-proof' || action === 'book' || action === 'group-book' || action === 'online-start' || action === 'online-check' || action === 'online-request-approval' || action === 'online-approval-checkout' || action === 'claim-booking' ? await customerBookingToken() : '';
   const response = await functionFetch(`${appConfig.supabaseUrl}/functions/v1/customer-booking`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: appConfig.supabasePublishableKey, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -89,6 +89,12 @@ export const customerBookingService = {
   },
   async book(data) {
     return mapReceipt(await request('book', data));
+  },
+  // Back-to-back visit for several people with one barber (signed-in only).
+  groupSlots: data => request('group-slots', data),
+  async groupBook(data) {
+    const result = await request('group-book', data);
+    return { groupId: result.group_id, bookings: result.bookings.map(item => ({ ...mapReceipt(item), personName: item.person_name || null })) };
   },
 };
 

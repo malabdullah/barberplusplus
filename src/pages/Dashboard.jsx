@@ -21,6 +21,7 @@ import { ar, enUS } from 'date-fns/locale';
 import './Dashboard.css';
 import './ShopSetup.css';
 import { shopSetupUrl } from '../utils/shopSetup';
+import BookingPersonName from '../components/Bookings/BookingPersonName';
 
 const MetricCard = memo(function MetricCard({ icon: Icon, label, value, subValue, trend, color, delay }) {
   return (
@@ -72,7 +73,7 @@ const TodayBookingItem = memo(function TodayBookingItem({ booking }) {
         <span className="today-booking-duration">{booking.duration} {t('common.min')}</span>
       </div>
       <div className="today-booking-details">
-        <div className="today-booking-customer">{booking.customerName}</div>
+        <div className="today-booking-customer"><BookingPersonName booking={booking} /></div>
         <div className="today-booking-service">
           {booking.serviceName} • {booking.barberName}
         </div>

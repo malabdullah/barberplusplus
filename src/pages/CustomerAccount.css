@@ -127,3 +127,4 @@
 .ca-appointment-policy { flex-basis: 100%; }
 .ca-booking-copy .ca-appointment-policy p { font-size: 13px; color: var(--booking-muted); }
 .ca-staff-cancellation { padding: 12px; margin-block: 12px; border: 1px solid var(--booking-divider); border-radius: 8px; background: var(--booking-subtle); overflow-wrap: anywhere; }
+.ca-booking-person { font-weight: 600; color: var(--booking-text); }

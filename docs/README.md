@@ -68,6 +68,7 @@ neither a filename containing “Test” nor a preparation heading proves today'
 - [Account deletion after the reporting release](customer-deletion-reports-test.md)
 - [Proposal: schema-faithful deletion rehearsal baseline](customer-deletion-schema-rehearsal-proposal.md)
 - [Customer favourites](customer-favourites.md)
+- [Group booking and saved people](group-booking.md)
 - [Customer checkout phone verification](customer-phone-verification.md)
 - [Customer appointment history and rebooking](customer-rebooking-test.md)
 - [Customer Google and Apple sign-in in Test](customer-social-signin-test.md)

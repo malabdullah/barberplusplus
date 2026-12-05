@@ -71,6 +71,8 @@ const CustomerSocialAuth = React.lazy(() => import('./pages/CustomerSocialAuth')
 const CustomerPassword = lazy(() => import('./pages/CustomerPassword'));
 const CustomerAuth = lazy(() => import('./pages/CustomerAuth'));
 const CustomerFavourites = lazy(() => import('./pages/CustomerFavourites'));
+const CustomerPeople = lazy(() => import('./pages/CustomerPeople'));
+const GroupBooking = lazy(() => import('./pages/GroupBooking'));
 const WalletBookingPayment = lazy(() => import('./pages/WalletBookingPayment'));
 const CustomerWallet = lazy(() => import('./pages/CustomerWallet'));
 const AdminWallet = lazy(() => import('./pages/admin/AdminWallet'));
@@ -166,12 +168,14 @@ function AppRoutes() {
       <Route element={<PublicLayout />}>
       {customerFeaturesEnabled && <Route path="/booking/share" element={<Suspense fallback={null}><SharedBooking /></Suspense>} />}
       {customerFeaturesEnabled && <Route path="/book" element={<Suspense fallback={null}><CustomerBooking /></Suspense>} />}
+      {customerFeaturesEnabled && <Route path="/book/group" element={<Suspense fallback={null}><GroupBooking /></Suspense>} />}
       {customerFeaturesEnabled && <Route path="/customer/password" element={<Suspense fallback={null}><CustomerPassword /></Suspense>} />}
       {customerFeaturesEnabled && ['sign-in', 'sign-up', 'forgot-password', 'reset-password'].map(mode => <Route key={mode} path={`/customer/${mode}`} element={<Suspense fallback={null}><CustomerAuth key={mode} mode={mode} /></Suspense>} />)}
       {customerFeaturesEnabled && ['/customer/auth-callback', '/customer/complete-profile'].map(path => <Route key={path} path={path} element={<Suspense fallback={null}><CustomerSocialAuth /></Suspense>} />)}
       {customerFeaturesEnabled && <Route path="/customer/verify-email" element={<Suspense fallback={null}><CustomerEmailVerification /></Suspense>} />}
       {customerFeaturesEnabled && <Route path="/customer/email-callback" element={<Suspense fallback={null}><CustomerEmailCallback /></Suspense>} />}
       {customerFeaturesEnabled && <Route path="/customer/favourites" element={<Suspense fallback={null}><CustomerFavourites /></Suspense>} />}
+      {customerFeaturesEnabled && <Route path="/customer/people" element={<Suspense fallback={null}><CustomerPeople /></Suspense>} />}
       {walletTestEnvironment && <Route path="/customer/wallet/pay" element={<Suspense fallback={null}><WalletBookingPayment /></Suspense>} />}
       {walletTestEnvironment && <Route path="/customer/wallet" element={<Suspense fallback={null}><CustomerWallet /></Suspense>} />}
       {customerFeaturesEnabled && <Route path="/customer/account" element={<Suspense fallback={null}><CustomerAccount /></Suspense>} />}

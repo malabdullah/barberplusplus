@@ -23,6 +23,8 @@ const toFrontend = (booking) => {
     serviceSnapshot: booking.service_snapshot || [],
     packageOfferId: booking.package_offer_id || '',
     packageSnapshot: booking.package_snapshot || null,
+    groupId: booking.group_id || null,
+    personName: booking.person_name || null,
     customerId: booking.customer_id,
     barberName: booking.barber?.name || null,
     // Customer data from joined customers table

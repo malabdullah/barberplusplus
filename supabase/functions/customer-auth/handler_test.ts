@@ -200,6 +200,30 @@ Deno.test('favourites require verified customer identity and ignore supplied own
  assert((await handler(req({action:'favourites-save',kind:'admin',targetId},undefined,'token'))).status===400);
  assert((await handler(req({action:'favourites-save',kind:'shop',targetId:'invalid'},undefined,'token'))).status===400);
 });
+Deno.test('saved people require verified customer identity and pass only validated fields',async()=>{
+ const personId='aa021100-0000-4000-8000-000000000002';
+ for(const action of ['people-list','people-save','people-remove'])assert((await make()(req({action,name:'Ali',personId}))).status===401);
+ const calls:{action:string;data:Record<string,unknown>}[]=[];
+ const handler=make({identity:async()=>({user_id:'verified-customer',session_id:'live-session'}),rpc:async(action:string,data:Record<string,unknown>)=>{calls.push({action,data});return{limit:6,people:[]};}});
+ assert((await handler(req({action:'people-list',user_id:'victim',session_id:'other',customer_id:'victim'},undefined,'token'))).status===200);
+ assert((await handler(req({action:'people-save',name:'Ali',customer_id:'victim'},undefined,'token'))).status===200);
+ assert((await handler(req({action:'people-save',name:'Ali Jr',personId},undefined,'token'))).status===200);
+ assert((await handler(req({action:'people-remove',personId},undefined,'token'))).status===200);
+ assert(calls.every(({data})=>data.user_id==='verified-customer'&&data.session_id==='live-session'&&!('customer_id'in data)));
+ assert(!('name' in calls[0].data)&&calls[1].data.name==='Ali'&&!('person_id' in calls[1].data));
+ assert(calls[2].data.person_id===personId&&!('name' in calls[3].data)&&calls[3].data.person_id===personId);
+ assert((await handler(req({action:'people-remove'},undefined,'token'))).status===400);
+ assert((await handler(req({action:'people-remove',personId:'invalid'},undefined,'token'))).status===400);
+ assert((await handler(req({action:'people-save',name:12},undefined,'token'))).status===400);
+ assert((await handler(req({action:'people-save',name:'x'.repeat(201)},undefined,'token'))).status===400);
+ for(const error of ['PEOPLE_LIMIT','PERSON_EXISTS','PERSON_NOT_FOUND']){
+  const failing=make({identity:async()=>({user_id:'verified-customer',session_id:'live-session'}),rpc:async()=>{throw Error(error);}});
+  const response=await failing(req({action:'people-save',name:'Ali'},undefined,'token'));
+  assert(response.status===409&&(await response.json()).error===error);
+ }
+ const invalid=make({identity:async()=>({user_id:'verified-customer',session_id:'live-session'}),rpc:async()=>{throw Error('INVALID_PERSON_NAME');}});
+ assert((await invalid(req({action:'people-save',name:'<b>'},undefined,'token'))).status===400);
+});
 Deno.test('a verified staff session receives a specific error without creating a customer profile',async()=>{
  const handler=make({socialIdentity:async()=>{throw Error('STAFF_ACCOUNT');},rpc:async()=>{throw Error('Unexpected customer RPC');}});
  const response=await handler(req({action:'social-status'},undefined,'verified-staff-token'));

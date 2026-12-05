@@ -10,6 +10,7 @@ import {
   Loader2,
   Save,
   RefreshCw,
+  Users,
 } from 'lucide-react';
 import BookingPolicySettings from '../../components/BookingPolicy/BookingPolicySettings';
 import { adminService } from '../../services';
@@ -79,6 +80,9 @@ const generateTimeOptions = () => {
 const TIME_OPTIONS = generateTimeOptions();
 
 const BUFFER_OPTIONS = [0, 5, 10, 15, 30];
+// Matches the database check on admin_settings (whole numbers 1 to 20).
+const LIMIT_OPTIONS = Array.from({ length: 20 }, (_, index) => index + 1);
+const GROUP_SIZE_OPTIONS = Array.from({ length: 9 }, (_, index) => index + 2);
 const SLOT_DURATION_OPTIONS = [15, 30, 45, 60];
 const CURRENCY_OPTIONS = [
   { code: 'KWD', label: 'KWD - Kuwaiti Dinar' },
@@ -227,6 +231,46 @@ export default function GlobalSettings() {
             </div>
           </SettingsItem>
 
+        </SettingsSection>
+
+        {/* Customer limits */}
+        <SettingsSection
+          icon={Users}
+          title={t('admin.globalSettings.customerLimits.title')}
+          description={t('admin.globalSettings.customerLimits.description')}
+        >
+          <SettingsItem
+            label={t('admin.globalSettings.customerLimits.savedPeople')}
+            description={t('admin.globalSettings.customerLimits.savedPeopleDesc')}
+          >
+            <select
+              value={settings.customer_saved_people_limit ?? 6}
+              onChange={(e) => handleSettingChange('customer_saved_people_limit', Number(e.target.value))}
+              className="admin-settings-select"
+              disabled={saving.customer_saved_people_limit || settings.customer_saved_people_limit === undefined}
+              aria-label={t('admin.globalSettings.customerLimits.savedPeople')}
+            >
+              {LIMIT_OPTIONS.map(value => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </SettingsItem>
+          <SettingsItem
+            label={t('admin.globalSettings.customerLimits.groupSize')}
+            description={t('admin.globalSettings.customerLimits.groupSizeDesc')}
+          >
+            <select
+              value={settings.customer_group_booking_max_people ?? 4}
+              onChange={(e) => handleSettingChange('customer_group_booking_max_people', Number(e.target.value))}
+              className="admin-settings-select"
+              disabled={saving.customer_group_booking_max_people || settings.customer_group_booking_max_people === undefined}
+              aria-label={t('admin.globalSettings.customerLimits.groupSize')}
+            >
+              {GROUP_SIZE_OPTIONS.map(value => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </SettingsItem>
         </SettingsSection>
 
         {/* Booking Rules Section */}

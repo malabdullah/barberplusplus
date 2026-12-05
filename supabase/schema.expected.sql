@@ -39,9 +39,12 @@ CREATE TABLE IF NOT EXISTS "public"."bookings" (
     "package_snapshot" "jsonb",
     "cancelled_at" timestamp with time zone,
     "customer_deleted_at" timestamp with time zone,
+    "group_id" "uuid",
+    "person_name" "text",
     CONSTRAINT "bookings_added_by_type_check" CHECK (("added_by_type" = ANY (ARRAY['manager'::"text", 'barber'::"text", 'whatsapp_agent'::"text", 'admin'::"text", 'system'::"text", 'customer'::"text"]))),
     CONSTRAINT "bookings_cancel_notice_minutes_check" CHECK ((("cancel_notice_minutes" >= 0) AND ("cancel_notice_minutes" <= 525600))),
     CONSTRAINT "bookings_modified_by_type_check" CHECK (("modified_by_type" = ANY (ARRAY['manager'::"text", 'barber'::"text", 'whatsapp_agent'::"text", 'admin'::"text", 'system'::"text", 'customer'::"text"]))),
+    CONSTRAINT "bookings_person_name_check" CHECK ((("person_name" IS NULL) OR (("person_name" = "btrim"("person_name")) AND (("char_length"("person_name") >= 1) AND ("char_length"("person_name") <= 40)) AND ("person_name" !~ '[[:cntrl:]<>]'::"text")))),
     CONSTRAINT "bookings_reschedule_notice_minutes_check" CHECK ((("reschedule_notice_minutes" >= 0) AND ("reschedule_notice_minutes" <= 525600))),
     CONSTRAINT "bookings_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'confirmed'::"text", 'completed'::"text", 'cancelled'::"text", 'no_show'::"text"])))
 );
@@ -740,7 +743,7 @@ begin
 select case
     when p_action='bookings' then coalesce((
       select jsonb_agg(item || jsonb_build_object(
-        'location_url', br.location_url,'package',case when b.package_offer_id is null then null else private.package_history_terms(b.id) end, 'shop_address',br.address,
+        'location_url', br.location_url,'package',case when b.package_offer_id is null then null else private.package_history_terms(b.id) end, 'shop_address',br.address,'person_name',b.person_name,'group_id',b.group_id,
         'cancellation_cutoff', case when item->>'status' in ('confirmed','pending')
           then ((b.date+b.time) at time zone 'Asia/Kuwait')-make_interval(mins=>b.cancel_notice_minutes) end,
         'reschedule_cutoff', case when item->>'status' in ('confirmed','pending')
@@ -1274,6 +1277,108 @@ CREATE OR REPLACE FUNCTION "public"."customer_favourites_api"("p_action" "text",
     SET "search_path" TO ''
     AS $$ select private.customer_favourites_api(p_action,p_data); $$;
 ALTER FUNCTION "public"."customer_favourites_api"("p_action" "text", "p_data" "jsonb") OWNER TO "postgres";
+CREATE OR REPLACE FUNCTION "public"."customer_group_booking"("p_action" "text", "p_data" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  people jsonb:=p_data->'people';
+  person jsonb;
+  cap integer:=private.customer_group_booking_max_people();
+  n integer;
+  i integer;
+  quote jsonb;
+  quotes jsonb:='[]'::jsonb;
+  total integer:=0;
+  start_at time;
+  step integer:=0;
+  slots jsonb;
+  receipt jsonb;
+  receipts jsonb:='[]'::jsonb;
+  ids uuid[]:='{}';
+  group_map jsonb:='{}'::jsonb;
+  person_name text;
+  base jsonb;
+  existing integer;
+begin
+  if p_action is null or p_action not in ('slots','book') then raise exception 'INVALID_REQUEST'; end if;
+  if jsonb_typeof(people) is distinct from 'array' then raise exception 'INVALID_SELECTION'; end if;
+  n:=jsonb_array_length(people);
+  if n<2 then raise exception 'INVALID_SELECTION'; end if;
+  base:=p_data-'people'-'time'-'id'-'group_id';
+  for i in 0..n-1 loop
+    if jsonb_typeof(people->i) is distinct from 'object' or jsonb_typeof((people->i)->'service_ids') is distinct from 'array' then
+      raise exception 'INVALID_SELECTION'; end if;
+  end loop;
+
+  if p_action='book' then
+    if nullif(p_data->>'account_user_id','') is null then raise exception 'AUTH_REQUIRED'; end if;
+    if coalesce(p_data->>'time','') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then raise exception 'INVALID_REQUEST'; end if;
+    for i in 0..n-1 loop
+      if coalesce((people->i)->>'id','') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'INVALID_REQUEST'; end if;
+      ids:=ids||((people->i)->>'id')::uuid;
+      if (people->i) ? 'person_name' and jsonb_typeof((people->i)->'person_name') not in ('string','null') then raise exception 'INVALID_PERSON_NAME'; end if;
+      person_name:=private.customer_saved_person_name((people->i)->>'person_name');
+      if person_name is not null and (char_length(person_name)>40 or person_name ~ '[[:cntrl:]<>]') then raise exception 'INVALID_PERSON_NAME'; end if;
+      group_map:=group_map||jsonb_build_object(ids[i+1]::text,jsonb_build_object('group_id',ids[1],'person_name',person_name));
+    end loop;
+    if cardinality(ids)<>(select count(distinct x) from unnest(ids) x) then raise exception 'INVALID_REQUEST'; end if;
+    -- Retries of the same signed checkout are serialized. A committed group is
+    -- returned as stored, before any check that may have changed since.
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('group:'||ids[1]::text,0));
+    select count(*) into existing from public.bookings where id=any(ids);
+    if existing>0 then
+      if existing<>n or (select count(*) from public.bookings where group_id=ids[1])<>n
+        or exists(select 1 from public.bookings where id=any(ids) and group_id is distinct from ids[1]) then raise exception 'INVALID_REQUEST'; end if;
+      for i in 0..n-1 loop
+        receipt:=public.native_customer_booking('book',base||jsonb_build_object('id',ids[i+1],'service_ids',(people->i)->'service_ids','time',p_data->>'time'));
+        receipts:=receipts||jsonb_build_array(receipt||jsonb_build_object('person_name',(select b.person_name from public.bookings b where b.id=ids[i+1])));
+      end loop;
+      return jsonb_build_object('group_id',ids[1],'bookings',receipts);
+    end if;
+  end if;
+
+  if n>cap then raise exception 'GROUP_TOO_LARGE'; end if;
+  -- Prices and durations come from the same quote a single booking uses.
+  for i in 0..n-1 loop
+    person:=people->i;
+    quote:=public.customer_booking('slots',base||jsonb_build_object('service_ids',person->'service_ids'));
+    if p_action='book' and person ? 'expected_duration'
+      and (person->>'expected_duration')::integer is distinct from (quote->>'duration')::integer then raise exception 'PRICE_CHANGED'; end if;
+    quotes:=quotes||jsonb_build_array(jsonb_build_object('duration',(quote->>'duration')::integer,'price',(quote->>'price')::numeric));
+    total:=total+case when i<n-1 then private.group_booking_step((quote->>'duration')::integer) else (quote->>'duration')::integer end;
+    if i=0 then slots:=quote->'slots'; end if;
+  end loop;
+  if p_action='slots' then
+    -- A start works when the first person's start is offered and the barber is
+    -- free for the whole padded visit from it.
+    return jsonb_build_object('slots',coalesce((select jsonb_agg(to_char(w.start_time,'HH24:MI') order by w.start_time)
+        from private.booking_start_windows((p_data->>'barber_id')::uuid,(p_data->>'date')::date) w
+        where w.free_minutes>=total and slots ? to_char(w.start_time,'HH24:MI')),'[]'::jsonb),
+      'people',quotes,'duration',total,
+      'price',(select sum((q->>'price')::numeric) from jsonb_array_elements(quotes) q),
+      'max_people',cap,'today',quote->'today','last_date',quote->'last_date',
+      'confirmation_required',quote->'confirmation_required','booking_policy',quote->'booking_policy');
+  end if;
+
+  start_at:=(p_data->>'time')::time;
+  -- The whole padded visit must be free, so nobody else sits inside a gap.
+  if not exists(select 1 from private.booking_start_windows((p_data->>'barber_id')::uuid,(p_data->>'date')::date,start_at,start_at) w
+    where w.start_time=start_at and w.free_minutes>=total) then raise exception 'SLOT_UNAVAILABLE'; end if;
+  perform set_config('barber.booking_group',group_map::text,true);
+  for i in 0..n-1 loop
+    person:=people->i;
+    receipt:=public.native_customer_booking('book',base||jsonb_build_object(
+      'id',ids[i+1],'service_ids',person->'service_ids','time',to_char(start_at+make_interval(mins=>step),'HH24:MI'))
+      ||case when person ? 'expected_price' then jsonb_build_object('expected_price',person->'expected_price','expected_duration',person->'expected_duration') else '{}'::jsonb end);
+    step:=step+private.group_booking_step((receipt->>'duration')::integer);
+    receipts:=receipts||jsonb_build_array(receipt||jsonb_build_object('person_name',group_map->(ids[i+1]::text)->>'person_name'));
+  end loop;
+  perform set_config('barber.booking_group','',true);
+  return jsonb_build_object('group_id',ids[1],'bookings',receipts);
+end;
+$$;
+ALTER FUNCTION "public"."customer_group_booking"("p_action" "text", "p_data" "jsonb") OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."customer_native_email_api"("p_action" "text", "p_data" "jsonb" DEFAULT '{}'::"jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1516,6 +1621,11 @@ begin
 end;
 $_$;
 ALTER FUNCTION "public"."customer_password_api"("p_action" "text", "p_data" "jsonb") OWNER TO "postgres";
+CREATE OR REPLACE FUNCTION "public"."customer_people_api"("p_action" "text", "p_data" "jsonb") RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$ select private.customer_people_api(p_action,p_data); $$;
+ALTER FUNCTION "public"."customer_people_api"("p_action" "text", "p_data" "jsonb") OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."customer_push_api"("p_action" "text", "p_data" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -3208,7 +3318,9 @@ CREATE TABLE IF NOT EXISTS "public"."admin_settings" (
     "updated_by" "uuid",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    CONSTRAINT "admin_settings_category_check" CHECK ((("category")::"text" = ANY (ARRAY[('general'::character varying)::"text", ('notifications'::character varying)::"text", ('security'::character varying)::"text", ('branding'::character varying)::"text", ('limits'::character varying)::"text", ('business_defaults'::character varying)::"text", ('booking_rules'::character varying)::"text", ('financial'::character varying)::"text", ('features'::character varying)::"text"])))
+    CONSTRAINT "admin_settings_category_check" CHECK ((("category")::"text" = ANY (ARRAY[('general'::character varying)::"text", ('notifications'::character varying)::"text", ('security'::character varying)::"text", ('branding'::character varying)::"text", ('limits'::character varying)::"text", ('business_defaults'::character varying)::"text", ('booking_rules'::character varying)::"text", ('financial'::character varying)::"text", ('features'::character varying)::"text"]))),
+    CONSTRAINT "admin_settings_group_booking_max_people" CHECK (((("setting_key")::"text" <> 'customer_group_booking_max_people'::"text") OR (("jsonb_typeof"("setting_value") = 'number'::"text") AND (("setting_value")::"text" ~ '^[0-9]{1,2}$'::"text") AND ((("setting_value")::"text")::integer >= 2) AND ((("setting_value")::"text")::integer <= 10)))),
+    CONSTRAINT "admin_settings_saved_people_limit" CHECK (((("setting_key")::"text" <> 'customer_saved_people_limit'::"text") OR (("jsonb_typeof"("setting_value") = 'number'::"text") AND (("setting_value")::"text" ~ '^[0-9]{1,2}$'::"text") AND ((("setting_value")::"text")::integer >= 1) AND ((("setting_value")::"text")::integer <= 20))))
 );
 ALTER TABLE "public"."admin_settings" OWNER TO "postgres";
 CREATE TABLE IF NOT EXISTS "public"."areas" (
@@ -3497,6 +3609,7 @@ CREATE INDEX "barbers_discovery_name" ON "public"."barbers" USING "gin" ("lower"
 CREATE INDEX "barbers_discovery_order" ON "public"."barbers" USING "btree" ("lower"("name"), "id") WHERE ("status" = 'active'::"text");
 CREATE UNIQUE INDEX "barbers_one_manager_chair" ON "public"."barbers" USING "btree" ("user_id") WHERE "manager_chair";
 CREATE INDEX "bookings_active_schedule_gist" ON "public"."bookings" USING "gist" ("barber_id", "tsrange"(("date" + "time"), (("date" + "time") + (("duration")::double precision * '00:01:00'::interval)), '[)'::"text")) WHERE ("status" <> ALL (ARRAY['cancelled'::"text", 'no_show'::"text"]));
+CREATE INDEX "bookings_group_id_idx" ON "public"."bookings" USING "btree" ("group_id") WHERE ("group_id" IS NOT NULL);
 CREATE INDEX "bookings_package_offer" ON "public"."bookings" USING "btree" ("package_offer_id") WHERE ("package_offer_id" IS NOT NULL);
 CREATE INDEX "bookings_report_barber_date" ON "public"."bookings" USING "btree" ("barber_id", "date", "id");
 CREATE INDEX "bookings_report_customer_completed" ON "public"."bookings" USING "btree" ("customer_id", "branch_id", "date") WHERE ("status" = 'completed'::"text");
@@ -3576,6 +3689,7 @@ CREATE OR REPLACE TRIGGER "a_deleted_customer" BEFORE INSERT OR UPDATE ON "publi
 CREATE OR REPLACE TRIGGER "a_deleted_customer" BEFORE UPDATE ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "private"."guard_deleted_customer"();
 CREATE OR REPLACE TRIGGER "a_shop_booking_access" BEFORE INSERT OR UPDATE ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "private"."guard_shop_booking_access"();
 CREATE OR REPLACE TRIGGER "ab_billing_booking" BEFORE INSERT OR UPDATE ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "private"."billing_guard_booking"();
+CREATE OR REPLACE TRIGGER "apply_booking_group" BEFORE INSERT OR UPDATE ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "private"."apply_booking_group"();
 CREATE OR REPLACE TRIGGER "barbers_updated_at" BEFORE UPDATE ON "public"."barbers" FOR EACH ROW EXECUTE FUNCTION "public"."update_updated_at"();
 CREATE OR REPLACE TRIGGER "billing_shop_foundation" AFTER INSERT OR UPDATE OF "publication_state" ON "public"."branches" FOR EACH ROW EXECUTE FUNCTION "private"."billing_register_shop"();
 CREATE OR REPLACE TRIGGER "booking_customer_stats_trigger" AFTER INSERT OR UPDATE ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "public"."update_customer_booking_stats"();
@@ -3594,6 +3708,7 @@ CREATE OR REPLACE TRIGGER "enforce_global_phone" AFTER INSERT OR DELETE OR UPDAT
 CREATE OR REPLACE TRIGGER "enforce_global_phone" AFTER INSERT OR DELETE OR UPDATE ON "public"."customers" FOR EACH ROW EXECUTE FUNCTION "private"."guard_global_phone"();
 CREATE OR REPLACE TRIGGER "finance_booking_history" BEFORE UPDATE OF "branch_id" ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "private"."guard_shop_finance_history"();
 CREATE OR REPLACE TRIGGER "finance_shop_history" BEFORE DELETE ON "public"."branches" FOR EACH ROW EXECUTE FUNCTION "private"."guard_shop_finance_history"();
+CREATE OR REPLACE TRIGGER "forget_customer_saved_people" AFTER UPDATE OF "account_deleted_at" ON "public"."customers" FOR EACH ROW WHEN ((("old"."account_deleted_at" IS NULL) AND ("new"."account_deleted_at" IS NOT NULL))) EXECUTE FUNCTION "private"."forget_customer_saved_people"();
 CREATE OR REPLACE TRIGGER "guard_barber_account_email" BEFORE UPDATE OF "email" ON "public"."barbers" FOR EACH ROW EXECUTE FUNCTION "private"."guard_account_contact_email"();
 CREATE OR REPLACE TRIGGER "guard_booking_history" BEFORE INSERT OR DELETE OR UPDATE ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "private"."guard_booking_history"();
 CREATE OR REPLACE TRIGGER "guard_booking_policy" BEFORE INSERT OR UPDATE ON "public"."bookings" FOR EACH ROW EXECUTE FUNCTION "private"."guard_booking_policy"();
@@ -4004,12 +4119,16 @@ REVOKE ALL ON FUNCTION "public"."customer_deletion_service"("p_action" "text", "
 GRANT ALL ON FUNCTION "public"."customer_deletion_service"("p_action" "text", "p_data" "jsonb") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."customer_favourites_api"("p_action" "text", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."customer_favourites_api"("p_action" "text", "p_data" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."customer_group_booking"("p_action" "text", "p_data" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."customer_group_booking"("p_action" "text", "p_data" "jsonb") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."customer_native_email_api"("p_action" "text", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."customer_native_email_api"("p_action" "text", "p_data" "jsonb") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."customer_package_catalog"("p_shop" "uuid", "p_barber" "uuid", "p_date" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."customer_package_catalog"("p_shop" "uuid", "p_barber" "uuid", "p_date" "date") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."customer_password_api"("p_action" "text", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."customer_password_api"("p_action" "text", "p_data" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."customer_people_api"("p_action" "text", "p_data" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."customer_people_api"("p_action" "text", "p_data" "jsonb") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."customer_push_api"("p_action" "text", "p_data" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."customer_push_api"("p_action" "text", "p_data" "jsonb") TO "service_role";
 REVOKE ALL ON FUNCTION "public"."customer_push_claim"("p_limit" integer) FROM PUBLIC;
