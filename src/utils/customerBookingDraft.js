@@ -17,7 +17,8 @@ function currentAccount() {
   catch { return null; }
 }
 export function bookingSessionOwner() { return currentAccount()?.id || null; }
-export function clearBookingSession() { [KEY, RECEIPT_KEY, ONLINE_RECEIPT_KEY, RETURN_KEY].forEach(remove); }
+// Also forgets favourite-offer "Not now" choices so a shared device keeps no account trail.
+export function clearBookingSession() { [KEY, RECEIPT_KEY, ONLINE_RECEIPT_KEY, RETURN_KEY, 'barber-customer-favourite-prompt-dismissed'].forEach(remove); }
 
 function readFrom(kind, key, accepts) {
   try {

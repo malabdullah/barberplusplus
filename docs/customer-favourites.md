@@ -31,3 +31,28 @@ saved selection against the live catalog before booking, just as the web does.
 Web guest saves use a short-lived intent containing only the item type and ID.
 The existing sign-in return preserves the booking draft. The intent is consumed
 on a successful save and discarded if the customer explicitly goes back.
+
+## Easier ways to save (website, December 2026)
+
+Owner-approved concept designs (5 December 2026) added three website entry
+points. All use the existing `favourites-save` action, so no backend change was
+needed, and none can remove a favourite except an explicit heart tap.
+
+- **After a good visit.** In past visits, the latest completed visit with each
+  barber shows "Add <barber> to your favourites?" when that visit's barber rating
+  is 4 or 5 and the barber is not saved. "Also save <shop>" is ticked by default.
+  The save is sequential (barber, then shop) and stops if the account changes.
+  "Not now" is stored on the browser per account and barber for 90 days, under
+  `barber-customer-favourite-prompt-dismissed`; sign-out and account changes clear it.
+- **Hearts in more places.** Shop and barber choices in `/book` already had hearts.
+  Past visits now show a heart by the barber, and the pay-at-shop confirmation
+  shows hearts for the booked barber and shop for signed-in customers. The client
+  adds the booked `branchId`/`barberId` to its own saved receipt for this; receipts
+  restored after an online payment do not carry them, so no hearts show there.
+- **Your barbers on Home.** Signed-in customers with favourites see up to eight
+  (barbers first, then shops) under the three ways to book. Book again opens
+  `/book` at services for a barber or at barber choice for a shop, with fresh
+  services and time. Moved or unavailable favourites link to `/customer/favourites`
+  for the existing location review instead of booking.
+
+Native clients can mirror these with the same request contract.

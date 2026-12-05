@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { useCustomerAuth } from './CustomerAuthContext';
 import { customerAuthService } from '../services/customerAuth.service';
 import { clearFavouriteIntent, favouriteKey, readFavouriteIntent } from '../utils/customerFavourites';
-const defaults = { items: [], loading: false, busy: false, busyKey: '', error: '', feedback: '', reload: () => {}, toggle: () => {} };
+const defaults = { items: [], loading: false, busy: false, busyKey: '', error: '', feedback: '', reload: () => {}, toggle: () => {}, add: async () => false };
 const Context = createContext(defaults);
 export function CustomerFavouritesProvider({ children }) {
   const { customer } = useCustomerAuth();
@@ -51,7 +51,29 @@ export function CustomerFavouritesProvider({ children }) {
     } catch (failure) { if (version === generation.current) setState(current => ({ ...current, error: failure.message || 'UNAVAILABLE' })); }
     finally { if (version === generation.current) { lock.current = false; setState(current => ({ ...current, busy: false, busyKey: '' })); } }
   };
+  // Saves only (never removes), so a stale screen cannot unsave something.
+  const add = async targets => {
+    if (!owner || lock.current || state.loading || state.owner !== owner) return false;
+    const pending = targets.filter(({ kind, targetId }) => !state.items.some(item => favouriteKey(item.kind, item.targetId) === favouriteKey(kind, targetId)));
+    if (!pending.length) return true;
+    lock.current = true;
+    const version = ++generation.current;
+    setState(current => ({ ...current, busy: true, busyKey: favouriteKey(pending[0].kind, pending[0].targetId), error: '', feedback: '' }));
+    let items = null;
+    try {
+      for (const target of pending) {
+        // Stop if the account changed: the next request would use the new session.
+        if (version !== generation.current) return false;
+        items = await customerAuthService.saveFavourite(target.kind, target.targetId);
+      }
+      if (version === generation.current) setState(current => ({ ...current, items, feedback: 'saved' }));
+      return version === generation.current;
+    } catch (failure) {
+      if (version === generation.current) setState(current => ({ ...current, ...(items ? { items } : {}), error: failure.message || 'UNAVAILABLE' }));
+      return false;
+    } finally { if (version === generation.current) { lock.current = false; setState(current => ({ ...current, busy: false, busyKey: '' })); } }
+  };
   const visible = state.owner === owner ? state : { ...defaults, loading: Boolean(owner) };
-  return <Context.Provider value={{ ...visible, toggle, reload: load }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ ...visible, toggle, add, reload: load }}>{children}</Context.Provider>;
 }
 export const useCustomerFavourites = () => useContext(Context);

@@ -2085,7 +2085,23 @@
       "FAVOURITE_UNAVAILABLE": "This shop or barber is no longer available. Choose another favourite.",
       "FAVOURITES_LIMIT": "You’ve reached the limit of 500 favourites. Remove one before adding another.",
       "UNAVAILABLE": "We couldn’t update your favourites. Please try again."
-    }
+    },
+    "promptTitle": "Add {{name}} to your favourites?",
+    "promptBody": "Saved barbers appear at the top of the home page, so booking them again takes one tap.",
+    "promptAlsoShop": "Also save {{shop}}",
+    "promptAdd": "Add to favourites",
+    "promptNotNow": "Not now",
+    "promptSaved": "{{name}} is in your favourites.",
+    "confirmTitle": "Save for next time",
+    "confirmHint": "Optional. Saving never changes this booking.",
+    "confirmBarber": "Your barber",
+    "confirmShop": "Your shop",
+    "yourBarbers": "Your barbers",
+    "seeAll": "See all favourites",
+    "savedShop": "Saved shop",
+    "bookAgain": "Book again",
+    "bookShop": "Book at this shop",
+    "viewDetails": "View details"
   },
   "accountMode": {
     "noOtherBarbers": "No other barbers available",

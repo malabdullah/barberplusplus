@@ -1,0 +1,30 @@
+/* "Your barbers" row on Home, shown under the three ways to book. */
+.yb-section { max-width: 1216px; margin: 40px auto 0; padding: 0 0; }
+.yb-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.landing-refresh .yb-heading h2 { margin: 0; font-size: 24px; line-height: 1.3; letter-spacing: -.02em; }
+.yb-see-all { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--booking-link); font-weight: 600; font-size: 15px; text-decoration: none; }
+.yb-see-all:hover { text-decoration: underline; }
+[dir='rtl'] .yb-see-all svg { transform: rotate(180deg); }
+.yb-list { list-style: none; margin: 0; padding: 0 0 4px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, calc((100% - 48px) / 4)); gap: 16px; overflow-x: auto; scroll-snap-type: inline mandatory; }
+.yb-card { scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-primary); }
+.yb-card-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 6px; }
+.yb-card .cb-image { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border-color); }
+.yb-card .cb-image.cb-avatar { border-radius: 50%; }
+.yb-card .cb-image img { width: 100%; height: 100%; object-fit: cover; }
+.yb-heart { color: var(--booking-link); flex-shrink: 0; }
+.landing-refresh .yb-card h3 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.yb-card p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.yb-action { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--text-primary); background: var(--text-primary); color: var(--bg-primary); font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.yb-card .yb-action { margin-top: 12px; }
+.yb-action:hover:not(:disabled) { opacity: .9; }
+.yb-action:disabled { opacity: .6; cursor: wait; }
+.yb-action-quiet { background: transparent; color: var(--text-primary); border-color: var(--border-color); }
+.yb-spinner { animation: yb-spin 1s linear infinite; }
+@keyframes yb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .yb-spinner { animation: none; } }
+.yb-error { color: var(--status-error) !important; }
+@media (max-width: 1280px) { .yb-section { margin-inline: 24px; } }
+@media (max-width: 760px) {
+  .yb-section { margin: 28px 0 0; padding-inline: 16px; }
+  .yb-list { grid-auto-columns: 72%; margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px; }
+}

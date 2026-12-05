@@ -32,3 +32,41 @@ export function favouriteBookingDraft(favourite, catalog) {
     favourite: true, rebookNotice: !shop ? 'shopUnavailable' : favourite.kind === 'barber' && !barber ? 'barberUnavailable' : '',
   };
 }
+export const isFavouriteTarget = id => typeof id === 'string' && uuid.test(id);
+// clearBookingSession() removes this key on sign-out and account changes.
+const PROMPT_KEY = 'barber-customer-favourite-prompt-dismissed';
+const PROMPT_DAYS = 90;
+const readDismissals = () => {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(PROMPT_KEY));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
+};
+export function isFavouritePromptDismissed(owner, barberId, now = Date.now()) {
+  const at = readDismissals()[`${owner}:${barberId}`];
+  return Number.isFinite(at) && at <= now && now - at < PROMPT_DAYS * 86400000;
+}
+export function dismissFavouritePrompt(owner, barberId, now = Date.now()) {
+  if (!owner || !isFavouriteTarget(barberId)) return;
+  const fresh = Object.entries(readDismissals())
+    .filter(([, at]) => Number.isFinite(at) && at <= now && now - at < PROMPT_DAYS * 86400000)
+    .sort((a, b) => b[1] - a[1]).slice(0, 199);
+  try { window.localStorage.setItem(PROMPT_KEY, JSON.stringify(Object.fromEntries([[`${owner}:${barberId}`, now], ...fresh]))); }
+  catch { /* Optional storage: the prompt simply returns next visit. */ }
+}
+// One offer per barber: only when their latest rated, completed visit got 4 or 5.
+export function favouritePromptBookingIds(bookings) {
+  const latest = new Map();
+  for (const booking of bookings) {
+    if (booking.status !== 'completed' || !Number(booking.barber_rating) || !isFavouriteTarget(booking.barber_id)) continue;
+    const key = `${booking.date}T${String(booking.time).slice(0, 5)}`;
+    const current = latest.get(booking.barber_id);
+    if (!current || key > current.key) latest.set(booking.barber_id, { key, id: booking.id, good: Number(booking.barber_rating) >= 4 });
+  }
+  return new Set([...latest.values()].filter(item => item.good).map(item => item.id));
+}
+
+// Barbers first, then shops; Home shows a short row and links to the full list.
+export function homeFavourites(items, limit = 8) {
+  return [...items.filter(item => item.kind === 'barber'), ...items.filter(item => item.kind === 'shop')].slice(0, limit);
+}

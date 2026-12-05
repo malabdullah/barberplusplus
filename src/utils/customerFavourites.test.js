@@ -20,3 +20,47 @@ it('persists only a bounded favourite intent, expires it and supports cancellati
   rememberFavouriteIntent('admin', id); expect(readFavouriteIntent()).toBeNull();
   rememberFavouriteIntent('shop', id); clearFavouriteIntent(); expect(readFavouriteIntent()).toBeNull();
 });
+import { dismissFavouritePrompt, favouritePromptBookingIds, homeFavourites, isFavouritePromptDismissed } from './customerFavourites';
+const barberA = 'aa021100-0000-4000-8000-0000000000a1';
+const barberB = 'aa021100-0000-4000-8000-0000000000b2';
+it('offers favourites once per barber, on the latest completed visit rated 4 or 5', () => {
+  const visit = (id, barber_id, date, barber_rating, status = 'completed') => ({ id, barber_id, date, time: '18:00:00', barber_rating, status });
+  const ids = favouritePromptBookingIds([
+    visit('old', barberA, '2026-11-01', 5), visit('new', barberA, '2026-12-01', 4), visit('low', barberB, '2026-12-02', 3),
+    visit('cancelled', barberB, '2026-12-03', 5, 'cancelled'), visit('unrated', barberB, '2026-12-04', null), visit('bad', 'x', '2026-12-05', 5),
+  ]);
+  expect([...ids]).toEqual(['new']);
+});
+it('remembers Not now per account and barber for 90 days only', () => {
+  const now = Date.UTC(2026, 11, 5);
+  dismissFavouritePrompt('owner', barberA, now);
+  expect(isFavouritePromptDismissed('owner', barberA, now + 89 * 86400000)).toBe(true);
+  expect(isFavouritePromptDismissed('owner', barberA, now + 91 * 86400000)).toBe(false);
+  expect(isFavouritePromptDismissed('other', barberA, now)).toBe(false);
+  expect(isFavouritePromptDismissed('owner', barberB, now)).toBe(false);
+  localStorage.setItem('barber-customer-favourite-prompt-dismissed', '[1]');
+  expect(isFavouritePromptDismissed('owner', barberA, now)).toBe(false);
+  dismissFavouritePrompt('owner', 'not-a-uuid', now);
+  expect(localStorage.getItem('barber-customer-favourite-prompt-dismissed')).toBe('[1]');
+});
+it('keeps at most 200 dismissals and drops expired ones', () => {
+  const now = Date.UTC(2026, 11, 5);
+  const stored = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`owner:${i}`, now - i * 1000]));
+  stored['owner:expired'] = now - 100 * 86400000;
+  localStorage.setItem('barber-customer-favourite-prompt-dismissed', JSON.stringify(stored));
+  dismissFavouritePrompt('owner', barberA, now);
+  const saved = JSON.parse(localStorage.getItem('barber-customer-favourite-prompt-dismissed'));
+  expect(Object.keys(saved)).toHaveLength(200);
+  expect(saved[`owner:${barberA}`]).toBe(now);
+  expect(saved['owner:expired']).toBeUndefined();
+});
+it('lists barbers before shops on Home and caps the row', () => {
+  const items = [{ kind: 'shop', targetId: 's1' }, { kind: 'barber', targetId: 'b1' }, { kind: 'barber', targetId: 'b2' }];
+  expect(homeFavourites(items).map(item => item.targetId)).toEqual(['b1', 'b2', 's1']);
+  expect(homeFavourites(items, 2)).toHaveLength(2);
+});
+it('does not offer a barber whose latest rated visit was poor', () => {
+  const visit = (id, date, barber_rating) => ({ id, barber_id: barberA, date, time: '18:00', barber_rating, status: 'completed' });
+  expect([...favouritePromptBookingIds([visit('good', '2026-11-01', 5), visit('poor', '2026-12-01', 2)])]).toEqual([]);
+  expect([...favouritePromptBookingIds([visit('poor', '2026-11-01', 2), visit('good', '2026-12-01', 5)])]).toEqual(['good']);
+});
