@@ -117,22 +117,21 @@ export function PaymentCard({ title, name, disabled = false, compact = false, ch
   </fieldset>;
 }
 
-// The offered methods in a fixed order. A method this device could use but
-// the server does not offer (switched off for the business) is shown greyed
-// out and can never be chosen; wallets the device cannot use are left out.
+// The offered methods first, so the default (the first offered) is the top
+// row, then the methods this device could use but the server does not offer
+// (switched off for the business), greyed out so they can never be chosen.
+// Each group keeps the fixed order; wallets the device cannot use are left out.
 export function providerRows(methods, { name, value, active = true, onSelect, t }) {
-  return CODES.map(code => {
-    const method = methods.find(entry => entry.code === code);
-    if (method) {
-      return <PaymentRow key={code} name={name} id={code}
-        checked={active && value === code} onSelect={() => onSelect(code)}
-        logo={<ProviderLogo method={method} />} label={t(`customerBooking.onlinePayment.methods.${code}`)} detail={method.currency} />;
-    }
-    if (!usableOnDevice(code)) return null;
-    return <PaymentRow key={code} name={name} id={code} checked={false} disabled onSelect={() => {}}
+  const offered = CODES.map(code => methods.find(entry => entry.code === code)).filter(Boolean);
+  const switchedOff = CODES.filter(code => !offered.some(method => method.code === code) && usableOnDevice(code));
+  return [
+    ...offered.map(method => <PaymentRow key={method.code} name={name} id={method.code}
+      checked={active && value === method.code} onSelect={() => onSelect(method.code)}
+      logo={<ProviderLogo method={method} />} label={t(`customerBooking.onlinePayment.methods.${method.code}`)} detail={method.currency} />),
+    ...switchedOff.map(code => <PaymentRow key={code} name={name} id={code} checked={false} disabled onSelect={() => {}}
       logo={<ProviderLogo method={{ code, logo: null }} />} label={t(`customerBooking.onlinePayment.methods.${code}`)}
-      detail={t('customerBooking.onlinePayment.notAvailable')} />;
-  });
+      detail={t('customerBooking.onlinePayment.notAvailable')} />),
+  ];
 }
 
 // Every MyFatoorah method, greyed out as "Coming soon" on every device, where

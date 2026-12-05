@@ -664,6 +664,15 @@ describe('one payment list at checkout', () => {
     expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeInTheDocument();
   });
 
+  it('a card-only account lists the offered card first and chosen, then the switched-off methods', async () => {
+    await online({ pay_at_shop: false }, [card]);
+    expect(await screen.findByRole('radio', { name: 'Visa / Mastercard' })).toBeChecked();
+    const radios = screen.getAllByRole('radio').filter(radio => radio.name === 'payment-method');
+    expect(radios.map(radio => radio.value)).toEqual(['CARD', 'KNET', 'GOOGLE_PAY']);
+    expect(radios[0]).toBeChecked();
+    expect(radios.slice(1).every(radio => radio.disabled && !radio.checked)).toBe(true);
+  });
+
   it('choosing KNET continues with Pay now to the KNET gateway', async () => {
     await online({ pay_at_shop: true });
     const row = await screen.findByRole('radio', { name: 'KNET' });

@@ -85,7 +85,8 @@ it('greys out a method switched off for the business, and it can never be chosen
   expect(screen.getByLabelText(names.GOOGLE_PAY)).toBeDisabled();
   // Apple Pay cannot be used in this browser, so it is not shown at all.
   expect(screen.queryByLabelText(names.APPLE_PAY)).toBeNull();
-  expect(screen.getAllByRole('radio').map(radio => radio.value)).toEqual(['KNET', 'CARD', 'GOOGLE_PAY']);
+  // Offered methods come first, so the default is the top row; switched-off ones follow.
+  expect(screen.getAllByRole('radio').map(radio => radio.value)).toEqual(['CARD', 'KNET', 'GOOGLE_PAY']);
 });
 
 it('hides Google Pay on an iPhone or iPad, even when the account offers it', async () => {
@@ -99,11 +100,12 @@ it('hides Google Pay on an iPhone or iPad, even when the account offers it', asy
   expect(googlePayAvailable()).toBe(true);
 });
 
-it('lists methods in a fixed order and defaults to the top one, whatever order the server uses', async () => {
+it('lists offered methods first in a fixed order and defaults to the top one, whatever order the server uses', async () => {
   window.ApplePaySession = { canMakePayments: () => true };
   render(<Harness load={() => Promise.resolve(['GOOGLE_PAY', 'APPLE_PAY', 'CARD'])} />);
   expect(await screen.findByLabelText(names.CARD)).toBeChecked();
-  expect(screen.getAllByRole('radio').map(radio => radio.value)).toEqual(['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY']);
+  expect(screen.getAllByRole('radio').map(radio => radio.value)).toEqual(['CARD', 'APPLE_PAY', 'GOOGLE_PAY', 'KNET']);
+  expect(screen.getAllByRole('radio')[0]).toBeChecked();
   expect(screen.getByLabelText(names.KNET)).toBeDisabled();
 });
 
