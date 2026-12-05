@@ -13,6 +13,18 @@ within an active term, using MyFatoorah's hosted KNET or card checkout. Pricing,
 proration, discount validation, billing invoices and capacity use the existing
 Barber++ financial rules. The pilot discount `MYFTEST50` reduces one monthly
 subscription payment by 50% and is restricted to the dedicated fixtures.
+Mid-term, before offering a paid review, the page asks the existing read-only
+billing `capacity-quote` action whether the plan already covers the wanted
+number of places (the price does not rise, or billing is not enforced). If so it
+says no purchase is needed, links to Manage barbers and offers no Review, since
+the server would refuse that quote (`MYFATOORAH_CAPACITY_UNAVAILABLE`). If that
+check cannot be read within 8 seconds, Review stays and the server decides.
+When billing is not enforced the check says the places are allowed but still
+priced; the page then shows "additional places are unavailable" instead of
+"no purchase needed". Known limits, unchanged: within 2 minutes of the period
+end Review is still offered and refused; and a business with more active
+barbers than paid places at the same price only raises its paid places when a
+barber is next added, not from this page.
 
 The integration also supports website booking payments at the allowlisted
 MyFatoorah Test shop: hosted KNET/card checkout, automatic confirmation after
@@ -243,8 +255,9 @@ rows and logos, offering only the methods enabled on the MyFatoorah account.
   refuses it; no charge results. Changing method clears the quote, so a new
   quote and a new request are needed.
 - Apple Pay and Google Pay now pass the database quote check. Hosted-Test-only
-  migration `20261204200000_myfatoorah_subscription_payment_methods.sql`
-  rewrites the single `payment_method not in ('KNET','CARD')` check inside
+  migration `20261205071702_myfatoorah_subscription_payment_methods.sql`
+  (renamed from `20261204200000` to the version hosted Test recorded when it
+  was applied on 5 December 2026) rewrites the single `payment_method not in ('KNET','CARD')` check inside
   `myfatoorah_test.manager_api` to also accept `APPLE_PAY` and `GOOGLE_PAY`,
   does nothing if already applied, and stops if the original check is missing
   or appears more than once. Grants,

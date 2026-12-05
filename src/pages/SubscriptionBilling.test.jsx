@@ -113,7 +113,9 @@ it('reviews a mid-term capacity purchase and refreshes paid places after verific
   const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
   expect(checkout.getByRole('spinbutton')).toHaveValue(4);
   expect(checkout.queryByText('Discount code')).toBeNull();
-  fireEvent.click(checkout.getByRole('button', { name: 'Review additional places' }));
+  const review = checkout.getByRole('button', { name: 'Review additional places' });
+  await waitFor(() => expect(review).toBeEnabled(), { timeout: 3000 });
+  fireEvent.click(review);
   await checkout.findByText('KD 5.001');
   fireEvent.click(checkout.getByRole('button', { name: 'Pay with MyFatoorah (Test)' }));
   fireEvent.click(await checkout.findByRole('button', { name: 'Check payment' }));
@@ -121,6 +123,92 @@ it('reviews a mid-term capacity purchase and refreshes paid places after verific
   expect(screen.getByRole('link', { name: 'Manage barbers' })).toHaveAttribute('href', '/dashboard/barbers');
   expect(screen.getByRole('spinbutton', { name: 'Barber places after purchase' })).toHaveValue(5);
   await waitFor(() => expect(rpc.mock.calls.filter(([action]) => action === 'detail')).toHaveLength(2));
+});
+
+it('says no purchase is needed when the plan already covers the wanted places', async () => {
+  const periodEnd = new Date(Date.now() + 86400000).toISOString();
+  const active = { ...business, count: 1, access: { status: 'active', enforced: true }, periodEndsAt: periodEnd, paidCapacity: 1 };
+  const asked = [];
+  rpc.mockImplementation(async (action, data) => {
+    if (action === 'businesses') return { rows: [active] };
+    if (action !== 'capacity-quote') return active;
+    asked.push(data);
+    return data.count <= 2
+      ? { allowed: true, reason: null, additionalFils: 0, requestedCount: data.count }
+      : { allowed: false, reason: 'BILLING_CAPACITY_REQUIRED', additionalFils: 2500, requestedCount: data.count };
+  });
+  fetch.mockImplementation(async (_url, options) => {
+    const { action, ...intent } = JSON.parse(options.body);
+    if (action === 'quote') {
+      expect(intent).toEqual({ businessId: 'one', kind: 'capacity', count: 3, paymentMethod: 'KNET' });
+      return Response.json({ quoteId: 'q', kind: 'capacity', count: 3, addedPlaces: 2, totalFils: 2500, periodEnd });
+    }
+    return Response.json({ eligible: true, attempt: null });
+  });
+  open();
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
+  const places = checkout.getByRole('spinbutton', { name: 'Barber places after purchase' });
+  expect(places).toHaveValue(2);
+  expect(checkout.getByRole('button', { name: 'Review additional places' })).toBeDisabled();
+  await checkout.findByText('No purchase needed: your current plan already covers 2 barber places at no extra cost.', { exact: false }, { timeout: 3000 });
+  expect(checkout.queryByRole('button', { name: 'Review additional places' })).toBeNull();
+  expect(checkout.getByRole('link', { name: 'Manage barbers' })).toHaveAttribute('href', '/dashboard/barbers');
+  expect(asked).toEqual([{ businessId: 'one', count: 2 }]);
+  fireEvent.submit(places.closest('form'));
+  expect(fetch.mock.calls.some(([, options]) => JSON.parse(options.body).action === 'quote')).toBe(false);
+
+  fireEvent.change(places, { target: { value: '3' } });
+  const review = await checkout.findByRole('button', { name: 'Review additional places' });
+  await waitFor(() => expect(review).toBeEnabled(), { timeout: 3000 });
+  expect(checkout.queryByText('No purchase needed', { exact: false })).toBeNull();
+  fireEvent.click(review);
+  await checkout.findByText('KD 2.500');
+});
+
+it('keeps Review when the free-place check cannot be read', async () => {
+  const periodEnd = new Date(Date.now() + 86400000).toISOString();
+  const active = { ...business, count: 1, access: { status: 'active', enforced: true }, periodEndsAt: periodEnd, paidCapacity: 1 };
+  rpc.mockImplementation(async action => {
+    if (action === 'businesses') return { rows: [active] };
+    if (action === 'capacity-quote') throw new Error('BILLING_FAILED');
+    return active;
+  });
+  fetch.mockImplementation(async () => Response.json({ eligible: true, attempt: null }));
+  open();
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
+  const review = checkout.getByRole('button', { name: 'Review additional places' });
+  await waitFor(() => expect(review).toBeEnabled(), { timeout: 3000 });
+  expect(checkout.queryByText('No purchase needed', { exact: false })).toBeNull();
+});
+
+it('does not call places free when billing is not enforced and a price applies', async () => {
+  const periodEnd = new Date(Date.now() + 86400000).toISOString();
+  const active = { ...business, count: 3, access: { status: 'active', enforced: false }, periodEndsAt: periodEnd, paidCapacity: 3 };
+  rpc.mockImplementation(async action => action === 'businesses' ? { rows: [active] }
+    : action === 'capacity-quote' ? { allowed: true, reason: null, additionalFils: 3333 } : active);
+  fetch.mockImplementation(async () => Response.json({ eligible: true, attempt: null }));
+  open();
+  const checkout = within(await screen.findByRole('region', { name: 'MyFatoorah checkout' }));
+  expect(checkout.getByRole('button', { name: 'Review additional places' })).toBeDisabled();
+  await checkout.findByText('Additional places are unavailable for this billing period. Check your subscription.', {}, { timeout: 3000 });
+  expect(checkout.queryByText('No purchase needed', { exact: false })).toBeNull();
+  expect(checkout.queryByRole('button', { name: 'Review additional places' })).toBeNull();
+});
+
+it('shows the no-purchase message in Arabic', async () => {
+  settings.language = 'ar';
+  await i18next.changeLanguage('ar');
+  const periodEnd = new Date(Date.now() + 86400000).toISOString();
+  const active = { ...business, count: 1, access: { status: 'active', enforced: true }, periodEndsAt: periodEnd, paidCapacity: 1 };
+  rpc.mockImplementation(async action => action === 'businesses' ? { rows: [active] }
+    : action === 'capacity-quote' ? { allowed: true, reason: null, additionalFils: 0 } : active);
+  fetch.mockImplementation(async () => Response.json({ eligible: true, attempt: null }));
+  try {
+    render(<I18nextProvider i18n={i18next}><MemoryRouter><SubscriptionBilling /></MemoryRouter></I18nextProvider>);
+    await screen.findByText(ar.myfatoorahTest.noPurchaseNeeded.replace('{{count}}', '2'), { exact: false }, { timeout: 3000 });
+  } finally {
+    await i18next.changeLanguage('en');
+  }
 });
 
 it('downloads the original recorded invoice amounts from Billing', async () => {

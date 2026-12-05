@@ -4090,6 +4090,7 @@
     "placesInUse": "{{active}} نشط · {{paid}} أماكن مدفوعة",
     "placesAfterPurchase": "عدد أماكن الحلاقين بعد الشراء",
     "reviewAdditionalPlaces": "مراجعة الأماكن الإضافية",
+    "noPurchaseNeeded": "لا حاجة إلى الشراء: خطتك الحالية تغطي {{count}} من أماكن الحلاقين دون تكلفة إضافية.",
     "addedPlaces": "الأماكن الإضافية",
     "totalPlaces": "إجمالي الأماكن المدفوعة",
     "proratedTotal": "المبلغ النسبي المستحق اليوم",
