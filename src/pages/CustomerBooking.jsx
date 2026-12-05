@@ -28,7 +28,7 @@ import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDa
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
 import { walletAmountFils, walletRpc } from '../services/bWallet.service';
 import { BookingPaymentReturn, clearPendingPayment, onlinePaymentLink, pendingPaymentKey, savePendingPayment } from '../components/Customer/BookingPaymentReturn';
-import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, providerRows, useChosenMethod, usePaymentMethodList } from '../components/Customer/PaymentMethodPicker';
+import PaymentMethodPicker, { IconLogo, PaymentCard, PaymentRow, providerRows, unavailableProviderRows, useChosenMethod, usePaymentMethodList } from '../components/Customer/PaymentMethodPicker';
 import './CustomerBooking.css';
 
 const EMPTY_CATALOG = { branches: [], barbers: [], services: [] };
@@ -722,7 +722,14 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                     {validSplit && !offeredMethods.length && <p className="pm-note" role="status">{tr(methodsStatus === 'loading' ? 'onlinePayment.methodsLoading' : 'onlinePayment.methodsUnavailable')}</p>}
                   </div>}
                 </PaymentCard> : !canRequestOnlineApproval && (payAtShopAllowed
-                  ? <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
+                  ? onlinePaymentsEnabled && !paymentsPaused ? <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr('payAtShop')}</span></p>
+                    : <PaymentCard name="payment-method" disabled={busy}>
+                      <PaymentRow name="payment-method" id="shop" checked onSelect={() => setPaymentMethod('shop')}
+                        logo={<IconLogo><Store /></IconLogo>} label={tr('payAtShop')} />
+                      {/* Online payment is off here (Live or a pause): its methods show, switched off. */}
+                      {unavailableProviderRows({ name: 'payment-method', t })}
+                      <p className="pm-note" role="note">{tr('onlinePayment.unavailableNote')}</p>
+                    </PaymentCard>
                   : !canPayOnline && !needsOnlineAccount && <p className="cb-alert" role="status">{paymentsPaused ? tr('errors.PAYMENTS_PAUSED') : t('shopPayment.onlineUnavailable')}</p>)}
               </>}
           </BookingSection>

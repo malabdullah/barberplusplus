@@ -131,7 +131,33 @@ describe('one-page guest booking', () => {
     await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
     expect(screen.queryByRole('radio', { name: 'Pay online (Test)' })).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'B-Wallet', exact: true })).not.toBeInTheDocument();
-    expect(screen.getByText('Pay at the shop')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
+    // The online methods are listed but switched off, and nothing asks the server for them.
+    for (const name of ['KNET', 'Visa / Mastercard', 'Google Pay']) {
+      const row = screen.getByRole('radio', { name });
+      expect(row).toBeDisabled();
+      expect(row).not.toBeChecked();
+      fireEvent.click(row);
+      expect(row).not.toBeChecked();
+    }
+    expect(screen.queryByRole('radio', { name: 'Apple Pay' })).not.toBeInTheDocument();
+    expect(screen.getByText(en.customerBooking.onlinePayment.unavailableNote)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
+    expect(customerBookingService.onlinePaymentMethods).not.toHaveBeenCalled();
+    await requestVerification();
+    click('Confirm booking');
+    await screen.findByText('TESTREF');
+    expect(customerBookingService.startOnlinePayment).not.toHaveBeenCalled();
+  });
+  it('shows the online methods switched off while the server pauses payments at a shop that also takes pay at the shop', async () => {
+    runtime.onlinePaymentsEnabled = true;
+    customerBookingService.getSlots.mockResolvedValue({
+      slots: ['10:00'], online_payment: false, wallet_payment: false, approval_payment: false, pay_at_shop: true, payments_paused: true,
+    });
+    await chooseAppointment(addBookingDays(getKuwaitDate(), 2));
+    expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'KNET' })).toBeDisabled();
+    expect(customerBookingService.onlinePaymentMethods).not.toHaveBeenCalled();
   });
   it('tells customers of an online-only shop that online payment is temporarily unavailable during a pause', async () => {
     runtime.onlinePaymentsEnabled = true;

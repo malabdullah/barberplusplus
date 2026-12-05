@@ -73,10 +73,11 @@ export function IconLogo({ children }) {
 
 // One selectable full-width row. The radio's name comes from the row's label
 // element; the line underneath (currency, balance) is its description.
-export function PaymentRow({ name, id, checked, onSelect, logo, label, detail }) {
+// A disabled row is shown but can never be chosen.
+export function PaymentRow({ name, id, checked, onSelect, logo, label, detail, disabled = false }) {
   const rowId = `${name}-${id}`;
-  return <label className={`pm-row${checked ? ' pm-selected' : ''}`}>
-    <input type="radio" name={name} value={id} checked={checked} onChange={onSelect}
+  return <label className={`pm-row${checked ? ' pm-selected' : ''}${disabled ? ' pm-disabled' : ''}`}>
+    <input type="radio" name={name} value={id} checked={!disabled && checked} onChange={onSelect} disabled={disabled}
       aria-labelledby={`${rowId}-name`} aria-describedby={detail ? `${rowId}-detail` : undefined} />
     {logo}
     <span className="pm-text">
@@ -100,6 +101,17 @@ export function providerRows(methods, { name, value, active = true, onSelect, t 
   return methods.map(method => <PaymentRow key={method.code} name={name} id={method.code}
     checked={active && value === method.code} onSelect={() => onSelect(method.code)}
     logo={<ProviderLogo method={method} />} label={t(`customerBooking.onlinePayment.methods.${method.code}`)} detail={method.currency} />);
+}
+
+// The MyFatoorah methods drawn, switched off, where online payment is not
+// offered (on Live, and during a pause). Nothing is asked of the server and no
+// row can be chosen, so no payment can start from them; the server refuses new
+// online payments there on its own as well.
+export function unavailableProviderRows({ name, t }) {
+  return CODES.filter(code => code !== 'APPLE_PAY' || applePayAvailable())
+    .map(code => <PaymentRow key={code} name={name} id={code} checked={false} disabled onSelect={() => {}}
+      logo={<ProviderLogo method={{ code, logo: null }} />} label={t(`customerBooking.onlinePayment.methods.${code}`)}
+      detail={t('customerBooking.onlinePayment.notAvailableYet')} />);
 }
 
 export default function PaymentMethodPicker({ methods, value, onChange, disabled = false, name = 'online-method', title, compact = false }) {
