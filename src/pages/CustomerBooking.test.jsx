@@ -133,14 +133,15 @@ describe('one-page guest booking', () => {
     expect(screen.queryByRole('radio', { name: 'B-Wallet', exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
     // The online methods are listed but switched off, and nothing asks the server for them.
-    for (const name of ['KNET', 'Visa / Mastercard', 'Google Pay']) {
+    // Every method shows on every device, Apple Pay and Google Pay included.
+    for (const name of ['KNET', 'Visa / Mastercard', 'Apple Pay', 'Google Pay']) {
       const row = screen.getByRole('radio', { name });
       expect(row).toBeDisabled();
       expect(row).not.toBeChecked();
       fireEvent.click(row);
       expect(row).not.toBeChecked();
     }
-    expect(screen.queryByRole('radio', { name: 'Apple Pay' })).not.toBeInTheDocument();
+    expect(screen.getAllByText(en.customerBooking.onlinePayment.comingSoon)).toHaveLength(4);
     expect(screen.getByText(en.customerBooking.onlinePayment.unavailableNote)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
     expect(customerBookingService.onlinePaymentMethods).not.toHaveBeenCalled();
@@ -652,12 +653,24 @@ describe('one payment list at checkout', () => {
     await online({ pay_at_shop: true });
     await screen.findByRole('radio', { name: 'KNET' });
     const radios = screen.getAllByRole('radio').filter(radio => radio.name === 'payment-method');
-    expect(radios.map(radio => radio.value)).toEqual(['shop', 'KNET', 'CARD']);
+    // Google Pay is switched off on this account, so it shows greyed out; Apple Pay is not usable in this browser, so it is left out.
+    expect(radios.map(radio => radio.value)).toEqual(['shop', 'KNET', 'CARD', 'GOOGLE_PAY']);
+    expect(radios.map(radio => radio.disabled)).toEqual([false, false, false, true]);
+    expect(screen.getByText(en.customerBooking.onlinePayment.notAvailable)).toBeInTheDocument();
     for (const radio of radios) expect(group()).toContainElement(radio);
     expect(screen.getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
     expect(screen.queryByRole('radio', { name: 'Pay online (Test)' })).not.toBeInTheDocument();
     expect(screen.queryByText(en.customerBooking.onlinePayment.method)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeInTheDocument();
+  });
+
+  it('a card-only account lists the offered card first and chosen, then the switched-off methods', async () => {
+    await online({ pay_at_shop: false }, [card]);
+    expect(await screen.findByRole('radio', { name: 'Visa / Mastercard' })).toBeChecked();
+    const radios = screen.getAllByRole('radio').filter(radio => radio.name === 'payment-method');
+    expect(radios.map(radio => radio.value)).toEqual(['CARD', 'KNET', 'GOOGLE_PAY']);
+    expect(radios[0]).toBeChecked();
+    expect(radios.slice(1).every(radio => radio.disabled && !radio.checked)).toBe(true);
   });
 
   it('choosing KNET continues with Pay now to the KNET gateway', async () => {

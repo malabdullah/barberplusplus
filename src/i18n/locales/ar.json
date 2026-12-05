@@ -1648,8 +1648,9 @@
       "methodsUnavailable": "تعذّر تحميل طرق الدفع. ستختار طريقة الدفع في صفحة ماي فاتورة.",
       "remainderTitle": "ادفع المبلغ المتبقي {{amount}} عبر",
       "walletBalance": "الرصيد {{amount}}",
-      "notAvailableYet": "غير متاح بعد",
-      "unavailableNote": "الدفع الإلكتروني غير متاح بعد. يمكنك الدفع في الصالون."
+      "unavailableNote": "الدفع الإلكتروني قريبًا. يمكنك الدفع في الصالون.",
+      "comingSoon": "قريبًا",
+      "notAvailable": "غير متاح"
     },
     "payAtShop": "الدفع في الصالون",
     "paymentHint": "لا يلزم الدفع الإلكتروني لهذا الحجز.",
