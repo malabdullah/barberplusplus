@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../../lib/supabase';
 import { appConfig, subscriptionPaymentsEnabled } from '../../lib/runtimeConfig';
 import PaymentMethodPicker, { usePaymentMethodList } from '../Payments/PaymentMethodPicker';
+import { subscriptionRpc } from '../../services/subscriptionBilling.service';
 
 // A subscription always pays with a named method. When the account's list
 // cannot be read, KNET and card (the methods every account has) are offered.
@@ -111,9 +112,37 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
   const minPlaces = Math.max(1, business.count, termActive ? paidPlaces + 1 : 1);
   const requestedPlaces = count ?? minPlaces;
   const canQuote = !unresolved && minPlaces <= 100;
+  const placesWanted = Number(requestedPlaces);
+  const checkPlaces = eligible && termActive && canQuote
+    && Number.isInteger(placesWanted) && placesWanted >= minPlaces && placesWanted <= 100;
+  // Mid-term, the plan may already cover the wanted places at no extra cost
+  // (the price does not rise). The server refuses a paid quote then, so say no
+  // purchase is needed instead of offering Review. When billing is not enforced
+  // the server also refuses, but places are not free, so say it is unavailable.
+  // An unreadable or slow answer keeps Review; the server stays the authority.
+  const [coverage, setCoverage] = useState(null);
+  const coverageKey = `${business.id}:${placesWanted}:${business.paidCapacity ?? ''}:${business.count}:${business.periodEndsAt ?? ''}`;
+  useEffect(() => {
+    if (!checkPlaces) return undefined;
+    let current = true;
+    let limit;
+    const timer = setTimeout(() => {
+      const timeout = new Promise((_, reject) => { limit = setTimeout(() => reject(new Error('timeout')), 8000); });
+      Promise.race([subscriptionRpc('capacity-quote', { businessId: business.id, count: placesWanted }), timeout])
+        .then(result => (result?.allowed !== true ? 'paid'
+          : result.reason == null && result.additionalFils === 0 ? 'free' : 'unavailable'))
+        .catch(() => 'unknown')
+        .then(answer => { clearTimeout(limit); if (current) setCoverage({ key: coverageKey, answer }); });
+    }, 250);
+    return () => { current = false; clearTimeout(timer); clearTimeout(limit); };
+  }, [checkPlaces, coverageKey, business.id, placesWanted]);
+  const coverageSettled = coverage?.key === coverageKey;
+  const noPurchaseNeeded = checkPlaces && coverageSettled && coverage.answer === 'free';
+  const capacityUnavailable = checkPlaces && coverageSettled && coverage.answer === 'unavailable';
+  const coverageChecking = checkPlaces && !coverageSettled;
 
   async function run(action) {
-    if (operation.current || (action === 'quote' && !paymentMethod)) return;
+    if (operation.current || (action === 'quote' && (!paymentMethod || noPurchaseNeeded || capacityUnavailable || coverageChecking))) return;
     operation.current = true;
     setBusy(true);
     setError('');
@@ -212,7 +241,16 @@ export default function MyFatoorahTestCheckout({ business, date, money, returnPe
       {!termActive && <label className="subscription-field">{t('subscriptionDesign.discountCode')}
         <input value={code} maxLength={24} disabled={busy} onChange={event => { setCode(event.target.value); setQuote(null); }}/>
       </label>}
-      <button type="submit" className="billing-secondary" disabled={busy || !paymentMethod}>{label(termActive ? 'reviewAdditionalPlaces' : 'review')}</button>
+      {noPurchaseNeeded
+        ? <p className="pm-note" role="status">
+          {label('noPurchaseNeeded', { count: placesWanted })}{' '}
+          <Link className="billing-text-button" to="/dashboard/barbers">{label('manageBarbers')}</Link>
+        </p>
+        : capacityUnavailable
+        ? <p className="pm-note" role="status">{label('errors.MYFATOORAH_CAPACITY_UNAVAILABLE')}</p>
+        : <button type="submit" className="billing-secondary" disabled={busy || !paymentMethod || coverageChecking}>
+          {label(termActive ? 'reviewAdditionalPlaces' : 'review')}
+        </button>}
     </form>}
     {quote && canQuote && (quote.kind === 'capacity') === termActive && <>
       <dl className="billing-review-rows" aria-live="polite">

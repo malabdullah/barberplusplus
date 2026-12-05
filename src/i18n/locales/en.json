@@ -4043,6 +4043,7 @@
     "placesInUse": "{{active}} active · {{paid}} paid places",
     "placesAfterPurchase": "Barber places after purchase",
     "reviewAdditionalPlaces": "Review additional places",
+    "noPurchaseNeeded": "No purchase needed: your current plan already covers {{count}} barber places at no extra cost.",
     "addedPlaces": "Additional places",
     "totalPlaces": "Total paid places",
     "proratedTotal": "Prorated amount due today",
