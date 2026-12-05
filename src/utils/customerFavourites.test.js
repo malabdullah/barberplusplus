@@ -64,3 +64,24 @@ it('does not offer a barber whose latest rated visit was poor', () => {
   expect([...favouritePromptBookingIds([visit('good', '2026-11-01', 5), visit('poor', '2026-12-01', 2)])]).toEqual([]);
   expect([...favouritePromptBookingIds([visit('poor', '2026-11-01', 2), visit('good', '2026-12-01', 5)])]).toEqual(['good']);
 });
+it('picks the latest completed visit first, so an older five-star visit never offers when the latest is unrated', () => {
+  const visit = (id, date, barber_rating, status = 'completed') => ({ id, barber_id: barberA, date, time: '18:00:00', barber_rating, status });
+  expect([...favouritePromptBookingIds([visit('five', '2026-11-01', 5), visit('unrated', '2026-12-01', null)])]).toEqual([]);
+  expect([...favouritePromptBookingIds([visit('five', '2026-11-01', 5), visit('zero', '2026-12-01', 0)])]).toEqual([]);
+  // A later cancelled visit is not a completed visit and does not hide the offer.
+  expect([...favouritePromptBookingIds([visit('five', '2026-11-01', 5), visit('cancelled', '2026-12-01', null, 'cancelled')])]).toEqual(['five']);
+  // Same day: the later time is the latest visit.
+  expect([...favouritePromptBookingIds([{ ...visit('late', '2026-12-01', null), time: '19:00:00' }, visit('early', '2026-12-01', 5)])]).toEqual([]);
+});
+import { favouriteDraftBookable } from './customerFavourites';
+it('treats a favourite as bookable only when the fresh catalogue still lists it at the saved shop', () => {
+  const catalog = { branches: [{ id: 'shop', city: 'Salmiya' }, { id: 'shop2', city: 'Salmiya' }], barbers: [{ id: 'barber', branchId: 'shop', serviceIds: ['hair'] }], services: [{ id: 'hair', branchId: 'shop' }] };
+  const ali = { kind: 'barber', targetId: 'barber', shopId: 'shop' };
+  expect(favouriteDraftBookable(ali, favouriteBookingDraft(ali, catalog))).toBe(true);
+  expect(favouriteDraftBookable(ali, favouriteBookingDraft(ali, { ...catalog, barbers: [] }))).toBe(false);
+  expect(favouriteDraftBookable(ali, favouriteBookingDraft(ali, { ...catalog, services: [] }))).toBe(false);
+  expect(favouriteDraftBookable(ali, favouriteBookingDraft(ali, { ...catalog, barbers: [{ id: 'barber', branchId: 'shop2', serviceIds: ['hair'] }], services: [{ id: 'hair', branchId: 'shop2' }] }))).toBe(false);
+  const shop = { kind: 'shop', targetId: 'shop2', shopId: 'shop2' };
+  expect(favouriteDraftBookable(shop, favouriteBookingDraft(shop, catalog))).toBe(true);
+  expect(favouriteDraftBookable(shop, favouriteBookingDraft(shop, { ...catalog, branches: [{ id: 'shop', city: 'Salmiya' }] }))).toBe(false);
+});

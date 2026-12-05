@@ -32,6 +32,11 @@ export function favouriteBookingDraft(favourite, catalog) {
     favourite: true, rebookNotice: !shop ? 'shopUnavailable' : favourite.kind === 'barber' && !barber ? 'barberUnavailable' : '',
   };
 }
+// Bookable now: a barber still at the saved shop with services, or a shop still listed.
+export function favouriteDraftBookable(favourite, draft) {
+  if (!draft?.branchId) return false;
+  return favourite.kind === 'barber' ? Boolean(draft.barberId) && draft.branchId === favourite.shopId : draft.branchId === favourite.shopId;
+}
 export const isFavouriteTarget = id => typeof id === 'string' && uuid.test(id);
 // clearBookingSession() removes this key on sign-out and account changes.
 const PROMPT_KEY = 'barber-customer-favourite-prompt-dismissed';
@@ -54,11 +59,13 @@ export function dismissFavouritePrompt(owner, barberId, now = Date.now()) {
   try { window.localStorage.setItem(PROMPT_KEY, JSON.stringify(Object.fromEntries([[`${owner}:${barberId}`, now], ...fresh]))); }
   catch { /* Optional storage: the prompt simply returns next visit. */ }
 }
-// One offer per barber: only when their latest rated, completed visit got 4 or 5.
+// One offer per barber: pick the latest completed visit with that barber first,
+// then offer only if that visit's barber rating is 4 or 5. An older good rating
+// never counts when the latest visit is unrated or rated lower.
 export function favouritePromptBookingIds(bookings) {
   const latest = new Map();
   for (const booking of bookings) {
-    if (booking.status !== 'completed' || !Number(booking.barber_rating) || !isFavouriteTarget(booking.barber_id)) continue;
+    if (booking.status !== 'completed' || !isFavouriteTarget(booking.barber_id)) continue;
     const key = `${booking.date}T${String(booking.time).slice(0, 5)}`;
     const current = latest.get(booking.barber_id);
     if (!current || key > current.key) latest.set(booking.barber_id, { key, id: booking.id, good: Number(booking.barber_rating) >= 4 });

@@ -8,6 +8,7 @@ import en from '../../i18n/locales/en.json';
 import ar from '../../i18n/locales/ar.json';
 import YourBarbers from './YourBarbers';
 import { customerBookingService } from '../../services/customerBooking.service';
+import { readBookingDraft, rememberBookingReturn, saveBookingDraft } from '../../utils/customerBookingDraft';
 const auth = vi.hoisted(() => ({ customer: { id: 'owner' }, loading: false }));
 const favourites = vi.hoisted(() => ({ items: [], loading: false, error: '' }));
 vi.mock('../../context/CustomerAuthContext', () => ({ useCustomerAuth: () => auth }));
@@ -21,7 +22,7 @@ async function mount(lng = 'en') {
   const i18n = i18next.createInstance(); await i18n.init({ lng, resources: { en: { translation: en }, ar: { translation: ar } } });
   return render(<I18nextProvider i18n={i18n}><MemoryRouter><Routes><Route path="/" element={<YourBarbers />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter></I18nextProvider>);
 }
-beforeEach(() => { localStorage.clear(); sessionStorage.clear(); Object.assign(auth, { customer: { id: 'owner' }, loading: false }); Object.assign(favourites, { items: [ali, seafront], loading: false, error: '' }); customerBookingService.getCatalog.mockReset(); });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); Object.assign(auth, { customer: { id: 'owner' }, loading: false }); Object.assign(favourites, { items: [ali, seafront], loading: false, error: '' }); customerBookingService.getCatalog.mockReset(); HTMLDialogElement.prototype.showModal = function () { this.open = true; }; HTMLDialogElement.prototype.close = function () { this.open = false; }; });
 afterEach(cleanup);
 it('shows saved barbers first and books again straight to services', async () => {
   customerBookingService.getCatalog.mockResolvedValue(catalog);
@@ -75,4 +76,51 @@ it('does not navigate if Home was left before the catalog loaded', async () => {
   view.unmount();
   finish(catalog); await new Promise(resolve => setTimeout(resolve, 0));
   expect(sessionStorage.length + localStorage.length).toBe(0);
+});
+const unfinished = { city: 'Salmiya', branchId: 'shop2', barberId: '', serviceIds: ['beard'], date: '2026-12-20', time: '12:30', step: 2, details: { name: 'Sam', countryCode: '+965', phone: '', notes: 'Window seat' } };
+it('keeps an unfinished booking until the customer chooses to replace it', async () => {
+  customerBookingService.getCatalog.mockResolvedValue(catalog);
+  favourites.items = [ali];
+  saveBookingDraft(unfinished);
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Book again' }));
+  expect(await screen.findByRole('dialog', { name: 'Start a new booking?' })).toBeInTheDocument();
+  expect(readBookingDraft()).toMatchObject({ serviceIds: ['beard'], time: '12:30', details: { notes: 'Window seat' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Keep current booking' }));
+  expect(await screen.findByText('At /book')).toBeInTheDocument();
+  expect(readBookingDraft()).toMatchObject({ serviceIds: ['beard'], time: '12:30', details: { notes: 'Window seat' } });
+});
+it('replaces the unfinished booking only after Start new booking', async () => {
+  customerBookingService.getCatalog.mockResolvedValue(catalog);
+  favourites.items = [ali];
+  saveBookingDraft(unfinished); rememberBookingReturn();
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Book again' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Start new booking' }));
+  expect(await screen.findByText('At /book barber')).toBeInTheDocument();
+  expect(readBookingDraft()).toMatchObject({ barberId: 'barber', serviceIds: [], time: '' });
+  expect(readBookingDraft().details).toBeUndefined();
+});
+it('sends a barber who became unavailable after the row loaded to Favourites without writing a draft', async () => {
+  favourites.items = [ali];
+  for (const fresh of [{ ...catalog, barbers: [] }, { ...catalog, services: [] }]) {
+    customerBookingService.getCatalog.mockResolvedValue(fresh);
+    localStorage.clear(); sessionStorage.clear();
+    const view = await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Book again' }));
+    expect(await screen.findByText(/At \/customer\/favourites/)).toBeInTheDocument();
+    expect(readBookingDraft()).toBeNull();
+    expect(sessionStorage.length + localStorage.length).toBe(0);
+    view.unmount();
+  }
+});
+it('sends an unavailable barber to Favourites and leaves an unfinished booking untouched', async () => {
+  customerBookingService.getCatalog.mockResolvedValue({ ...catalog, barbers: [] });
+  favourites.items = [ali];
+  saveBookingDraft(unfinished);
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Book again' }));
+  expect(await screen.findByText(/At \/customer\/favourites/)).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(readBookingDraft()).toMatchObject({ serviceIds: ['beard'], time: '12:30' });
 });

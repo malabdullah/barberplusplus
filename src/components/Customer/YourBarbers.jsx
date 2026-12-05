@@ -5,8 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../../context/CustomerFavouritesContext';
 import BookingImage from './BookingImage';
-import { favouriteBookingDraft, homeFavourites } from '../../utils/customerFavourites';
-import { saveBookingDraft } from '../../utils/customerBookingDraft';
+import { favouriteBookingDraft, favouriteDraftBookable, homeFavourites } from '../../utils/customerFavourites';
+import { forgetBookingReturn, readBookingDraft, readBookingReturnDraft, saveBookingDraft, saveBookingReceipt } from '../../utils/customerBookingDraft';
+import { hasBookingSelection } from '../../utils/bookingEntry';
+import ReplaceBookingDialog from './ReplaceBookingDialog';
 import { shopWording } from '../../utils/customerTerminology';
 import './YourBarbers.css';
 
@@ -20,13 +22,20 @@ export default function YourBarbers() {
   const tr = (key, options) => t(`customerFavourites.${key}`, options);
   const [opening, setOpening] = useState('');
   const [failed, setFailed] = useState('');
+  const [pending, setPending] = useState(null);
   const account = useRef(customer?.id); account.current = customer?.id;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { setOpening(''); setFailed(''); }, [customer?.id]);
+  useEffect(() => { setOpening(''); setFailed(''); setPending(null); }, [customer?.id]);
   const shown = homeFavourites(items);
   if (authLoading || loading || error || !customer || !shown.length) return null;
   const display = (en, ar) => shopWording((arabic && ar) || en || '');
+  const start = draft => {
+    forgetBookingReturn(); saveBookingReceipt(null); saveBookingDraft(draft);
+    navigate('/book', { state: { bookingDraft: draft } });
+  };
+  // Keep resumes the booking in progress exactly as it was saved.
+  const keep = () => { setPending(null); navigate('/book'); };
   const book = async item => {
     if (opening) return;
     const owner = customer.id;
@@ -37,9 +46,12 @@ export default function YourBarbers() {
       // Ignore a slow reply after an account switch or after leaving Home.
       if (owner !== account.current || !mounted.current) return;
       const draft = favouriteBookingDraft(item, catalog);
-      // A barber who moved shop needs the location review on the favourites page.
-      if (item.kind === 'barber' && draft.barberId && draft.branchId !== item.shopId) { navigate('/customer/favourites'); return; }
-      saveBookingDraft(draft); navigate('/book', { state: { bookingDraft: draft } });
+      // Recheck against the fresh catalogue: a favourite that moved or stopped
+      // taking bookings goes to the favourites page, and no draft is written.
+      if (!favouriteDraftBookable(item, draft)) { navigate('/customer/favourites'); return; }
+      // Never overwrite a booking in progress without the customer's choice.
+      if (hasBookingSelection(readBookingReturnDraft() || readBookingDraft())) { setPending(draft); return; }
+      start(draft);
     } catch { if (owner === account.current && mounted.current) setFailed(item.targetId); }
     finally { if (owner === account.current && mounted.current) setOpening(''); }
   };
@@ -62,5 +74,6 @@ export default function YourBarbers() {
         {failed === item.targetId && <p className="yb-error" role="alert">{tr('bookingError')}</p>}
       </li>;
     })}</ul>
+    <ReplaceBookingDialog id="yb-replace" open={Boolean(pending)} onKeep={keep} onReplace={() => { const draft = pending; setPending(null); if (draft) start(draft); }} />
   </section>;
 }
