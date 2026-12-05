@@ -87,7 +87,10 @@ it('trusts a refusal from the payment service over the booking view, then offers
   wallet.view.mockResolvedValue(view());
   wallet.pay.mockRejectedValue(new Error('PAYMENTS_PAUSED'));
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: text.payNow }));
+  // Pay now stays disabled while the method list loads; a click then is ignored.
+  const pay = await screen.findByRole('button', { name: text.payNow });
+  await vi.waitFor(() => expect(pay).toBeEnabled());
+  fireEvent.click(pay);
   expect(await screen.findByText(text.paymentsPaused)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await act(async () => {});
