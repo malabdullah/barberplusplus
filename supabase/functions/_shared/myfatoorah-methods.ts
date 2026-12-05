@@ -23,6 +23,8 @@ const byApiName: Record<string, PaymentChoice> = {
 const choices = new Set<string>(Object.values(byApiName));
 // Shown in this order whatever order MyFatoorah answers in.
 const order: PaymentChoice[] = ['KNET', 'CARD', 'APPLE_PAY', 'GOOGLE_PAY'];
+// What a manager subscription may use when the account's list cannot be read.
+export const fallbackChoices: readonly PaymentChoice[] = ['KNET', 'CARD'];
 
 // A value the browser sent: one of the four choices, or null for "let the
 // customer choose on MyFatoorah" (old pages and the native apps send nothing).
@@ -86,11 +88,15 @@ const freshMs = 10 * 60_000;
 const retryMs = 30_000;
 
 export function paymentMethodCatalog(config: { api: string; token: string; fetcher?: Fetcher; now?: () => number }) {
-  let cached: { methods: PaymentOption[]; until: number } | null = null;
-  let inflight: Promise<PaymentOption[]> | null = null;
+  // `known` is true when MyFatoorah answered with a list (even an empty one)
+  // and false when the lookup failed, so callers can tell "nothing is switched
+  // on" from "the list could not be read".
+  type Lookup = { methods: PaymentOption[]; known: boolean };
+  let cached: (Lookup & { until: number }) | null = null;
+  let inflight: Promise<Lookup> | null = null;
   const fetcher = config.fetcher || fetch;
   const now = config.now || Date.now;
-  async function load() {
+  async function load(): Promise<Lookup> {
     try {
       const r = await fetcher(config.api + 'payment-methods', {
         method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
@@ -101,27 +107,34 @@ export function paymentMethodCatalog(config: { api: string; token: string; fetch
       // The token is never sent with a logo request.
       const methods = await Promise.all(listed.map(async ({ code, currency, logoUrl }) =>
         ({ code, currency, logo: await inlineLogo(logoUrl, fetcher) })));
-      cached = { methods, until: now() + freshMs };
-      return methods;
+      cached = { methods, known: true, until: now() + freshMs };
+      return cached;
     } catch {
       // An empty list means "no picker": customers choose on MyFatoorah, as before.
-      cached = { methods: [], until: now() + retryMs };
-      return [];
+      cached = { methods: [], known: false, until: now() + retryMs };
+      return cached;
     }
   }
-  // The enabled methods Barber++ supports, best first; empty when unknown.
+  // The enabled methods Barber++ supports, best first, and whether the list
+  // was actually read.
+  async function lookup(): Promise<Lookup> {
+    const current = cached && cached.until > now() ? cached : await (inflight ??= load().finally(() => { inflight = null; }));
+    return { methods: current.methods, known: current.known };
+  }
+  // The enabled methods alone; empty when none are enabled or the list is unknown.
   async function list(): Promise<PaymentOption[]> {
-    if (cached && cached.until > now()) return cached.methods;
-    inflight ??= load().finally(() => { inflight = null; });
-    return await inflight;
+    return (await lookup()).methods;
   }
   return {
     list,
-    // Whether a method may be quoted: refused only when the list is known and
-    // the method is not on it. An unreadable list never blocks a payment.
+    lookup,
+    // Whether a manager subscription may be quoted with this method. When the
+    // list was read, only a listed method is allowed (an empty list allows
+    // nothing). When the lookup failed, only KNET and card, the methods every
+    // account has, are allowed, matching what the billing page then offers.
     async allows(choice: PaymentChoice): Promise<boolean> {
-      const methods = await list();
-      return !methods.length || methods.some(method => method.code === choice);
+      const { methods, known } = await lookup();
+      return known ? methods.some(method => method.code === choice) : fallbackChoices.includes(choice);
     },
     // The method to send to MyFatoorah: the customer's choice when it is
     // enabled right now, otherwise null (the hosted page then lets the customer

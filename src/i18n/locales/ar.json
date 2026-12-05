@@ -1645,6 +1645,7 @@
       "selectTitle": "اختر طريقة الدفع",
       "payNow": "ادفع الآن",
       "methodsLoading": "جارٍ تحميل طرق الدفع…",
+      "methodsNone": "لا تتوفر حالياً أي طريقة دفع على هذا الجهاز.",
       "methodsUnavailable": "تعذّر تحميل طرق الدفع. ستختار طريقة الدفع في صفحة ماي فاتورة.",
       "remainderTitle": "ادفع المبلغ المتبقي {{amount}} عبر",
       "walletBalance": "الرصيد {{amount}}"

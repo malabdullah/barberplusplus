@@ -204,21 +204,41 @@ rows and logos, offering only the methods enabled on the MyFatoorah account.
   line while the list loads, as booking already did.
 - `myfatoorah-subscription` adds a `methods` action. It first runs the same
   database `read` check as the page (signed-in manager allowed to check out for
-  that business) and returns an empty list to anyone else, while subscription
-  payments are paused, or when the list cannot be read.
-- A subscription always pays with a named method. If the list cannot be read
-  the page offers KNET and card (assumed enabled on every account; if one is
-  not, the quote is refused with a clear message); until the list loads
-  "Review total" waits. A refused method shows "This payment method is not
-  available right now. Choose another one." and creates nothing.
+  that business) and returns `{ methods, known }`. `known: true` means
+  MyFatoorah's list was read (even an empty one); `known: false` means the
+  lookup failed. Anyone else, and everyone while subscription payments are
+  paused, gets an empty known list (with `paymentsPaused: true` while paused,
+  so the page shows the paused message). A website reply without `known`
+  (an older Function) counts as read when it lists at least one method.
+- A subscription always pays with a named method. A read list that offers
+  nothing usable on this device (empty, or Apple Pay alone on a browser
+  without Apple Pay) shows "No payment method is available on this device
+  right now." and "Review total" stays disabled (while paused, the paused
+  message is shown instead). Only a failed lookup offers KNET and card
+  (assumed enabled on every account; if one is not, MyFatoorah refuses the
+  invoice and nothing is charged). Until the list loads "Review total" waits.
+  A refused method shows "This payment method is not available right now.
+  Choose another one." and creates nothing. Customer pages keep their own
+  rule: an empty or unreadable list sends the customer to MyFatoorah's choice
+  page, as before.
 - Start sends the method the quote bound, so it can never differ from the
   quote (the database also refuses a mismatch).
 - The quote binds the method, as before. `quote` refuses a malformed method
-  (400) and, when the list can be read, a method that is not enabled
-  (`MYFATOORAH_METHOD_DISABLED`, 409). An unreadable list never blocks a quote.
-  The check runs only at quote time: an existing attempt, a resume, or a
-  `start` with an already bound quote is not re-checked, so nothing already
-  created is hidden or duplicated. A method switched off on the MyFatoorah
+  (400) and a method it may not use (`MYFATOORAH_METHOD_DISABLED`, 409): when
+  the list was read, any method not on it (so an empty list allows nothing);
+  when the lookup failed, anything but KNET and card. An omitted or null
+  method is checked as KNET, the database's default, so it cannot reach a
+  disabled method by leaving the field out. Codex review, 4 December 2026
+  (mailbox 037), found the earlier version allowed all four codes for both an
+  empty and a failed list and skipped the check for an omitted method.
+  The same rule runs again in `start`, right after the Function claims a new
+  attempt's single invoice creation and before any MyFatoorah request, because
+  a start can carry a quote the Function never issued (for example one built in
+  the browser or quoted straight through the database). A refused method closes
+  that attempt as failed (`create-rejected`, nothing was sent to MyFatoorah)
+  and returns `MYFATOORAH_METHOD_DISABLED`. An attempt whose creation was
+  already claimed, a pending attempt, a resume or a reconciliation is never
+  re-checked, so nothing already created is hidden or duplicated. A method switched off on the MyFatoorah
   account within the 10-minute list cache can still reach MyFatoorah, which
   refuses it; no charge results. Changing method clears the quote, so a new
   quote and a new request are needed.

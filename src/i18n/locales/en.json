@@ -1627,6 +1627,7 @@
       "selectTitle": "Select payment method",
       "payNow": "Pay now",
       "methodsLoading": "Loading payment methods…",
+      "methodsNone": "No payment method is available on this device right now.",
       "methodsUnavailable": "Payment methods couldn’t be loaded. You’ll choose how to pay on MyFatoorah’s page.",
       "remainderTitle": "Pay the remaining {{amount}} with",
       "walletBalance": "Balance {{amount}}"

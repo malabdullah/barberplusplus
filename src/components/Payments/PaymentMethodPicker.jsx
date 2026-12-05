@@ -31,22 +31,28 @@ function option(entry) {
 }
 
 // The MyFatoorah methods to offer on this device, and whether the list is
-// still loading, ready, or unavailable. `load` asks the server for the methods
-// switched on for the account; any failure gives an empty list, and the
-// customer then chooses on MyFatoorah's own page, as before.
+// still loading, ready, empty or unavailable. `load` asks the server for the
+// methods switched on for the account. It returns either a plain list (customer
+// checkout: an empty list or any failure is "unavailable", and the customer
+// then chooses on MyFatoorah's own page, as before) or `{ methods, known }`
+// (manager subscriptions). With `known: true` the list was read, so nothing to
+// offer on this device, including Apple Pay alone without Apple Pay, is
+// "empty"; `known: false` or a failure is "unavailable".
 export function usePaymentMethodList(load, enabled) {
   const [state, setState] = useState({ methods: [], status: 'idle' });
   useEffect(() => {
     if (!enabled) { setState({ methods: [], status: 'idle' }); return undefined; }
     let active = true;
     setState({ methods: [], status: 'loading' });
-    Promise.resolve().then(() => load()).then(list => {
+    Promise.resolve().then(() => load()).then(result => {
       if (!active) return;
+      const known = !Array.isArray(result) && result?.known === true && Array.isArray(result.methods);
+      const list = Array.isArray(result) ? result : known ? result.methods : [];
       const seen = new Set();
-      const methods = (Array.isArray(list) ? list : []).map(option)
+      const methods = list.map(option)
         .filter(method => method && !seen.has(method.code) && seen.add(method.code))
         .filter(method => method.code !== 'APPLE_PAY' || applePayAvailable());
-      setState({ methods, status: methods.length ? 'ready' : 'unavailable' });
+      setState({ methods, status: methods.length ? 'ready' : known ? 'empty' : 'unavailable' });
     }).catch(() => { if (active) setState({ methods: [], status: 'unavailable' }); });
     return () => { active = false; };
   }, [load, enabled]);
@@ -108,10 +114,11 @@ export function providerRows(methods, { name, value, active = true, onSelect, t 
     logo={<ProviderLogo method={method} />} label={t(`customerBooking.onlinePayment.methods.${method.code}`)} detail={method.currency} />);
 }
 
+const NOTES = { loading: 'methodsLoading', empty: 'methodsNone' };
 function MethodsNote({ status, className = 'pm-note' }) {
   const { t } = useTranslation();
   return <p className={status === 'loading' ? `${className} pm-loading` : className} role="status">
-    {t(`customerBooking.onlinePayment.${status === 'loading' ? 'methodsLoading' : 'methodsUnavailable'}`)}
+    {t(`customerBooking.onlinePayment.${NOTES[status] || 'methodsUnavailable'}`)}
   </p>;
 }
 
@@ -130,8 +137,8 @@ export function ProviderOptions({ methods, status, name, value, active = true, o
 }
 
 // A complete "Select payment method" card of provider methods. With `status`
-// from usePaymentMethodList, an empty list shows the loading or unavailable
-// line instead of the card; without it, an empty list shows nothing.
+// from usePaymentMethodList, an empty list shows the loading, empty or
+// unavailable line instead of the card; without it, an empty list shows nothing.
 export default function PaymentMethodPicker({ methods, value, onChange, disabled = false, name = 'online-method', title, compact = false, status }) {
   const { t } = useTranslation();
   if (!methods.length) return status && status !== 'idle' && status !== 'ready' ? <MethodsNote status={status} /> : null;
