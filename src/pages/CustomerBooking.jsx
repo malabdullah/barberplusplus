@@ -651,6 +651,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                   {needsOnlineAccount ? <p className="cb-helper">{t('shopPayment.signInForApproval')}</p> : guest && <p className="cb-helper">{tr('accountChoice.guestHint')}</p>}
                 </section>}
                 <section className="cb-confirm-summary" aria-label={tr('three.bookingSummary')}>{renderSummary()}</section>
+                {customer && branch && barber && <ConfirmationFavourites arabic={false} disabled={busy} showFeedback={false} receipt={{ branchId: branch.id, branchName: name(branch), barberId: barber.id, barberName: name(barber) }} />}
                 {(customer || (guest && !needsOnlineAccount)) && !accountLoading && <form ref={formRef} className="cb-details" onSubmit={confirmBooking} id="booking-confirm-form" noValidate>
                   <fieldset className="cb-details-fields" disabled={busy}>
                     {customer ? <>

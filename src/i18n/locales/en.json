@@ -2109,7 +2109,16 @@
     "savedShop": "Saved shop",
     "bookAgain": "Book again",
     "bookShop": "Book at this shop",
-    "viewDetails": "View details"
+    "viewDetails": "View details",
+    "addTitle": "Add favourites",
+    "addHint": "Find a shop or barber and tap the heart to save it.",
+    "searchLabel": "Search shops and barbers",
+    "searchPlaceholder": "Shop, barber or area",
+    "noMatches": "No shops or barbers match your search.",
+    "showMore": "Show more",
+    "catalogError": "We couldn’t load shops and barbers. Please try again.",
+    "retry": "Try again",
+    "barberAt": "Barber at {{shop}}"
   },
   "customerPeople": {
     "title": "People I book for",
@@ -2204,7 +2213,9 @@
     },
     "forPerson": "For {{name}} · group booking",
     "forMe": "For you · group booking",
-    "serviceNumber": "{{service}} ({{number}} of {{count}})"
+    "serviceNumber": "{{service}} ({{number}} of {{count}})",
+    "paymentTitle": "Payment",
+    "onlineNotForGroups": "Online payment isn’t available for group bookings yet."
   },
   "accountMode": {
     "noOtherBarbers": "No other barbers available",

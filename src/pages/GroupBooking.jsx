@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Calendar, CheckCircle2, Loader2, Minus, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckCircle2, Loader2, Minus, Plus, Store, Users } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { usePublicNavigationBusy } from '../components/Public/PublicNavigationContext';
 import { customerBookingService } from '../services/customerBooking.service';
 import { customerAuthService } from '../services/customerAuth.service';
+import ConfirmationFavourites from '../components/Customer/ConfirmationFavourites';
+import { IconLogo, PaymentCard, PaymentRow } from '../components/Customer/PaymentMethodPicker';
 import { shopWording } from '../utils/customerTerminology';
 import { addBookingDays, getBarberServices, getKuwaitDate } from '../utils/customerBooking';
 import { GROUP_DEFAULT_MAX, ME, cleanPersonName, expandUnits, groupPeople, personStartTimes, validPersonName } from '../utils/groupBooking';
@@ -148,11 +150,14 @@ export default function GroupBooking() {
   if (!customer) return shell(<>{back}<header className="ca-account-heading"><div><h1>{tr('title')}</h1></div></header>
     <section className="cf-empty"><Users size={34} aria-hidden="true" /><h2>{tr('signInTitle')}</h2><p>{tr('signInText')}</p><Link className="cb-primary" to="/customer/sign-in">{t('customerAuth.signIn')}</Link></section></>);
   if (catalogError || !branch || !barber || !services.length) return shell(<>{back}<p className="cb-alert" role="alert">{tr(catalogError ? 'errors.UNAVAILABLE' : 'chooseBarberFirst')}</p></>);
+  // Optional hearts for this visit's shop and barber; saving never changes the booking.
+  const favourites = <ConfirmationFavourites arabic={false} disabled={busy} receipt={{ branchId: branch.id, branchName: name(branch), barberId: barber.id, barberName: name(barber) }} />;
   if (receipt) return shell(<>
     <header className="ca-account-heading"><div><p className="ca-eyebrow"><CheckCircle2 size={16} aria-hidden="true" /> {tr('bookedEyebrow')}</p><h1>{tr('bookedTitle', { count: receipt.bookings.length })}</h1></div></header>
     <p className="gb-lead">{tr('bookedText', { shop: name(branch), barber: name(barber) })}</p>
     <ul className="gb-plan">{receipt.bookings.map(item => <li key={item.id}><strong dir="auto">{item.personName || tr('me', { name: customer.name })}</strong><span>{timeLabel(item.time)} · {item.services.map(service => arabic && service.nameAr ? service.nameAr : service.name).join(arabic ? '، ' : ', ')}</span><span>{money(item.price)} · {t(`bookings.status.${item.status}`, { defaultValue: item.status })}</span></li>)}</ul>
     <p className="gb-note">{tr('payAtShop')}</p>
+    {favourites}
     <div className="gb-actions"><Link className="cb-primary" to="/customer/account">{tr('viewAppointments')}</Link></div>
   </>);
   const startTimes = time && quote ? personStartTimes(time, quote.people.map(item => item.duration)) : [];
@@ -207,7 +212,13 @@ export default function GroupBooking() {
         <span>{timeLabel(startTimes[index])} · {person.serviceIds.map(id => name(services.find(item => item.id === id))).join(arabic ? '، ' : ', ')}</span>
         <span>{tr('minutes', { count: quote.people[index].duration })} · {money(quote.people[index].price)}</span></li>)}</ul>
       <p className="gb-total"><span>{tr('total')}</span><strong>{money(quote.price)}</strong></p>
-      <p className="gb-note">{tr('payAtShop')}{quote.confirmation_required ? ` ${tr('needsConfirmation')}` : ''}</p>
+      {/* Group visits are paid at the shop: show it as the one payment choice so it is not missed. */}
+      <PaymentCard name="gb-payment" title={tr('paymentTitle')} disabled={frozen}>
+        <PaymentRow name="gb-payment" id="shop" checked onSelect={() => {}} logo={<IconLogo><Store /></IconLogo>}
+          label={t('customerBooking.payAtShop')} detail={tr('onlineNotForGroups')} />
+      </PaymentCard>
+      {quote.confirmation_required && <p className="gb-note">{tr('needsConfirmation')}</p>}
+      {favourites}
       <label htmlFor="gb-notes" className="cb-field-label">{tr('notesLabel')}</label>
       <textarea id="gb-notes" className="cb-input" rows={3} maxLength={500} value={notes} disabled={frozen} onChange={event => setNotes(event.target.value)} />
       <div className="gb-actions"><button type="button" className="cb-primary" disabled={busy || slotsLoading || locked} onClick={confirm}>{busy && <Loader2 size={18} className="cb-spinner" aria-hidden="true" />}{tr('confirm', { count: grouped.people.length })}</button></div>

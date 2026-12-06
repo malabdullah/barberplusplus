@@ -12,7 +12,7 @@ const page = (path, ready, data = [], extra = {}) => ({ path, ready, data, ...ex
 export const ROLES = {
   customer: { title: 'Customer', login: '/customer/sign-in', foreign: '/dashboard', pages: [
     page('/customer/account', '.ca-account-layout', ['customer-auth:profile', 'customer-auth:bookings']),
-    page('/customer/favourites', '.ca-account-heading', ['customer-auth:favourites-list']),
+    page('/customer/favourites', '.ca-account-heading', ['customer-auth:favourites-list', 'customer-booking:catalog']),
     page('/customer/sessions', '.account-session-current', ['account-tools:sessions']),
   ] },
   barber: { title: 'Barber', login: '/login', home: '/barber', label: 'Barber', foreign: '/admin', pages: [

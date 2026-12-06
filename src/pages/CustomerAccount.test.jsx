@@ -121,3 +121,16 @@ it('shows B-Wallet as coming soon, not as a link, where the wallet is off', asyn
   expect(screen.getByText(ar.bWallet.soon)).toBeInTheDocument();
   expect(screen.getByText(ar.bWallet.title)).toBeInTheDocument();
 });
+it('offers favourite hearts for the shop and barber of an upcoming appointment', async () => {
+  const next = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  customerAuthService.bookings.mockResolvedValue([
+    { id: 'upcoming', date: next, time: '10:00', duration: 30, price: 3, status: 'confirmed', shop_name: 'Seafront', barber_name: 'Omar',
+      branch_id: 'aa021100-0000-4000-8000-0000000000c1', barber_id: 'aa021100-0000-4000-8000-0000000000a1', services: [] },
+    { id: 'no-ids', date: next, time: '11:00', duration: 30, price: 3, status: 'confirmed', shop_name: 'Hidden shop', barber_name: 'Hidden barber', services: [] },
+  ]);
+  mount();
+  expect(await screen.findByRole('button', { name: 'Omar favourite' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Seafront favourite' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hidden shop favourite' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hidden barber favourite' })).toBeNull();
+});

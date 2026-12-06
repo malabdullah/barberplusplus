@@ -58,8 +58,16 @@ it('books two haircuts and a beard trim for me and Ali, back to back', async () 
   const review = screen.getByRole('heading', { name: en.groupBooking.reviewTitle }).closest('section');
   expect(within(review).getByText('Me (Mohammed)')).toBeInTheDocument();
   expect(within(review).getByText(/9:45 AM/)).toBeInTheDocument();
+  // Pay at the shop is shown as the payment choice, with why online is missing.
+  const payment = within(review).getByRole('group', { name: 'Payment' });
+  expect(within(payment).getByRole('radio', { name: 'Pay at the shop' })).toBeChecked();
+  expect(within(payment).getByText(en.groupBooking.onlineNotForGroups)).toBeInTheDocument();
+  // The shop and barber can be saved to favourites from the review.
+  expect(within(review).getByRole('button', { name: 'Omar favourite' })).toBeInTheDocument();
+  expect(within(review).getByRole('button', { name: 'Group Shop favourite' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Book for 2 people' }));
   expect(await screen.findByRole('heading', { name: '2 appointments booked' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Omar favourite' })).toBeInTheDocument();
   expect(customerBookingService.groupBook).toHaveBeenCalledWith(expect.objectContaining({ time: '09:00', verification: 'signed-proof',
     people: [{ serviceIds: ['cut', 'beard'], name: null, expectedPrice: '5', expectedDuration: '45' }, { serviceIds: ['cut'], name: 'Ali', expectedPrice: '3', expectedDuration: '30' }] }));
 });

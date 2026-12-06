@@ -103,6 +103,8 @@ describe('one-page guest booking', () => {
     expect(screen.getByRole('button', { name: 'Find shops' })).toBeDisabled();
     await chooseAppointment();
     expect(screen.getByRole('region', { name: 'Booking summary' })).toHaveTextContent('Haircut');
+    // Saving favourites from the review is for signed-in customers only.
+    expect(screen.queryByRole('heading', { name: 'Save for next time' })).not.toBeInTheDocument();
     await requestVerification();
     expect(heading()).toHaveTextContent('Book your appointment');
     expect(customerBookingService.book).not.toHaveBeenCalled();
