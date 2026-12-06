@@ -23,6 +23,7 @@ import BookingShareControls from '../components/Customer/BookingShareControls';
 import BookingImage from '../components/Customer/BookingImage';
 import FavouriteButton from '../components/Customer/FavouriteButton';
 import FavouriteFeedback from '../components/Customer/FavouriteFeedback';
+import ConfirmationFavourites from '../components/Customer/ConfirmationFavourites';
 import { validatePhoneNumber } from '../utils/validation';
 import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDate, safeBookingUrl, searchBranches } from '../utils/customerBooking';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
@@ -477,7 +478,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
         return;
       }
       const result = await customerBookingService.book(booking);
-      const confirmed = { ...result, accountSaved: Boolean(customer) };
+      // The booked shop and barber ids let the confirmation offer favourites.
+      const confirmed = { ...result, accountSaved: Boolean(customer), branchId: selection.branchId, barberId: selection.barberId };
       saveBookingReceipt(confirmed, customer ? undefined : details.email); setReceipt(confirmed);
     } catch (failure) {
       if (failure.message === 'PHONE_CANCELLED') return;
@@ -597,6 +599,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <div className="cb-reference"><ShieldCheck size={20} aria-hidden="true" /><span>{tr('reference')} <strong dir="ltr">{receipt.reference}</strong></span></div>
           {renderSummary(receipt)}
           <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr(receipt.paidOnline ? 'onlinePayment.paid' : 'payAtShop')}</span></p>
+          {customer && <ConfirmationFavourites receipt={receipt} arabic={isArabic} />}
           <section className="cb-account-choice" aria-label={tr('accountChoice.saveTitle')}>
             {receipt.accountSaved ? <><p role="status"><CheckCircle2 size={20} aria-hidden="true" />{tr('accountChoice.saved')}</p><Link className="cb-text-button" to="/customer/account">{t('customerAuth.myAccount')}</Link></> : <>
               <h2>{tr('accountChoice.saveTitle')}</h2><p>{tr('accountChoice.saveHint')}</p>

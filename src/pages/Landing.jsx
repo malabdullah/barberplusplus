@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, CalendarDays, Heart, Scissors, Star, Store } from 'lucide-react';
 import { addBookingDays, getKuwaitDate } from '../utils/customerBooking';
+import YourBarbers from '../components/Customer/YourBarbers';
 import './Landing.css';
 
 export default function Landing() {
@@ -37,6 +38,8 @@ export default function Landing() {
           <Icon size={28} strokeWidth={1.65} aria-hidden="true" /><span>{t(`bookingFinder.${mode}Title`)}</span><ArrowRight className="lp-path-arrow" size={22} aria-hidden="true" />
         </Link>)}
     </nav>
+
+    <YourBarbers />
 
     <section className="lp-customer-section" aria-labelledby="lp-customer-title">
       <div className="lp-customer-copy">

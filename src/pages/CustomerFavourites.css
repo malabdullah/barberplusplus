@@ -41,3 +41,25 @@
   .cf-group { margin-top: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { .customer-booking .cf-heart { transition: none; } }
+/* "Add to favourites?" offer under a well-rated past visit. */
+.cf-prompt { margin-top: 16px; padding: 16px; border: 1px solid var(--booking-link); border-radius: 12px; background: var(--booking-selection); }
+.cf-prompt-heading { display: flex; gap: 12px; align-items: flex-start; }
+.cf-prompt-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 40px; width: 40px; height: 40px; border-radius: 50%; color: var(--booking-link); background: var(--bg-primary); }
+.cf-prompt h4 { margin: 0 0 4px; font: 600 17px/1.45 var(--font-body); overflow-wrap: anywhere; }
+.cf-prompt p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--booking-muted); }
+.cf-prompt-shop { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; font-size: 14px; cursor: pointer; }
+.cf-prompt-shop input { width: 20px; height: 20px; accent-color: var(--booking-link); flex-shrink: 0; }
+.cf-prompt-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.cf-prompt-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+.cf-prompt-done { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--booking-link); }
+.ca-booking-barber { display: flex; align-items: center; gap: 8px; }
+.ca-booking-barber p { margin: 0; }
+/* Optional hearts on the booking confirmation. */
+.cf-confirmation { margin-block: 20px; padding-block: 16px; border-block: 1px solid var(--booking-divider); }
+.cf-confirmation h2 { margin: 0 0 4px; font: 600 18px/1.5 var(--font-body); }
+.cf-confirmation > p { margin: 0 0 8px; font-size: 14px; color: var(--booking-muted); }
+.cf-confirmation ul { list-style: none; margin: 0; padding: 0; }
+.cf-confirmation li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px; }
+.cf-confirmation li > span { display: flex; flex-direction: column; min-width: 0; }
+.cf-confirmation li strong { overflow-wrap: anywhere; }
+.cf-confirmation li strong + span { font-size: 13px; color: var(--booking-muted); }

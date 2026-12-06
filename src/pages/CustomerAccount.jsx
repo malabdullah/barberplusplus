@@ -5,11 +5,15 @@ import { CalendarDays, CheckCircle2, ChevronRight, Loader2, Pencil, Plus, Rotate
 import UpcomingBookingActions from '../components/Customer/UpcomingBookingActions';
 import BookingShareControls from '../components/Customer/BookingShareControls';
 import BookingRating from '../components/Customer/BookingRating';
+import FavouriteButton from '../components/Customer/FavouriteButton';
+import FavouriteFeedback from '../components/Customer/FavouriteFeedback';
+import FavouritePrompt from '../components/Customer/FavouritePrompt';
 import CustomerSignOutButton from '../components/Customer/CustomerSignOutButton';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { customerAuthService } from '../services/customerAuth.service';
 import { customerBookingService } from '../services/customerBooking.service';
 import { appointmentDate, isPastAppointment, rebookingDraft } from '../utils/customerRebooking';
+import { favouritePromptBookingIds, isFavouriteTarget } from '../utils/customerFavourites';
 import { saveBookingDraft } from '../utils/customerBookingDraft';
 import { GCC_COUNTRIES } from '../constants/countries';
 import { validatePhoneNumber } from '../utils/validation';
@@ -120,6 +124,7 @@ export default function CustomerAccount() {
   const now = Date.now();
   const appointments = bookings.filter(booking => isPastAppointment(booking, now) === showPast)
     .sort((a, b) => (appointmentDate(a) - appointmentDate(b)) * (showPast ? -1 : 1));
+  const favouritePrompts = showPast ? favouritePromptBookingIds(bookings) : new Set();
   const location = useLocation();
   const [walletOwner, setWalletOwner] = useState(null);
   const [walletOff, setWalletOff] = useState(null);
@@ -172,6 +177,7 @@ export default function CustomerAccount() {
             </div>)}
           {location.state?.paidRequestSent && <p role="status" className="ca-profile-saved">{t('bWallet.requestSent')}</p>}
           {appointmentMessage && <p className="ca-profile-saved" role="status">{appointmentMessage}</p>}
+          {showPast && <FavouriteFeedback showSaved={false} />}
           {listLoading ? <p className="ca-appointments-state ca-loading" role="status"><Loader2 className="cb-spinner" size={22} aria-hidden="true" />{tr('loading')}</p> : listError ? <div className="cb-alert" role="alert">{tr('bookingsError')}<button type="button" onClick={() => setRetry(value => value + 1)}>{tr('retry')}</button></div> : !appointments.length ? <div className="ca-appointments-empty"><CalendarDays size={32} aria-hidden="true" /><h3>{tr(showPast ? 'account.noPastTitle' : 'account.noAppointmentsTitle')}</h3><p>{tr(showPast ? 'account.noPastDescription' : 'noAppointments')}</p><Link className="cb-text-button" to="/book">{tr('account.findShop')}<ChevronRight size={18} aria-hidden="true" /></Link></div> : <div className="ca-booking-list">{appointments.map(booking => {
             const date = appointmentDate(booking);
             const canRate = showPast && booking.status === 'completed'
@@ -179,11 +185,12 @@ export default function CustomerAccount() {
             return <article className="ca-booking-row" key={booking.id}>
               <div className="ca-booking-date" aria-hidden="true"><span>{new Intl.DateTimeFormat(locale, { month: 'short', ...dateOptions }).format(date)}</span><strong>{new Intl.DateTimeFormat(locale, { day: 'numeric', ...dateOptions }).format(date)}</strong></div>
               <div className="ca-booking-copy"><div className="ca-booking-heading"><h3>{shopWording(arabic && booking.shop_name_ar || booking.shop_name)}</h3><span className="ca-status" data-status={booking.status}>{t(`bookings.status.${booking.status === 'no_show' ? 'noShow' : booking.status}`)}</span></div>
-                <p>{arabic && booking.barber_name_ar || booking.barber_name}</p>{booking.group_id && <p className="ca-booking-person" dir="auto">{booking.person_name ? t('groupBooking.forPerson', { name: booking.person_name }) : t('groupBooking.forMe')}</p>}{booking.package && <p className="package-badge">{arabic && booking.package.name_ar || booking.package.name}</p>}<p>{(booking.services || []).map(item => arabic && item.name_ar || item.name).join(arabic ? '، ' : ', ')}</p>
+                {showPast && isFavouriteTarget(booking.barber_id) ? <div className="ca-booking-barber"><p>{arabic && booking.barber_name_ar || booking.barber_name}</p><FavouriteButton kind="barber" targetId={booking.barber_id} name={arabic && booking.barber_name_ar || booking.barber_name} disabled={busy} /></div> : <p>{arabic && booking.barber_name_ar || booking.barber_name}</p>}{booking.group_id && <p className="ca-booking-person" dir="auto">{booking.person_name ? t('groupBooking.forPerson', { name: booking.person_name }) : t('groupBooking.forMe')}</p>}{booking.package && <p className="package-badge">{arabic && booking.package.name_ar || booking.package.name}</p>}<p>{(booking.services || []).map(item => arabic && item.name_ar || item.name).join(arabic ? '، ' : ', ')}</p>
                 <div className="ca-booking-meta"><time dateTime={date.toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', ...dateOptions }).format(date)}</time><strong>{new Intl.NumberFormat(locale, { style: 'currency', currency: 'KWD' }).format(booking.price)}</strong></div>
                 {!showPast && <UpcomingBookingActions booking={booking} walletEnabled={walletOwner === customer.id} onChange={updateAppointment} onRefresh={() => setRetry(value => value + 1)} />}
                 {showPast && booking.staff_cancellation && <p>{t('bookingPolicy.customerReason', { reason: booking.staff_cancellation.reason })}</p>}
                 {canRate && <BookingRating bookingId={booking.id} shopRating={booking.shop_rating} barberRating={booking.barber_rating} onSaved={updateRating} />}
+                {canRate && favouritePrompts.has(booking.id) && <FavouritePrompt booking={booking} owner={customer.id} />}
                 {showPast && <div className="ca-rebook-action"><button type="button" className="cb-secondary" disabled={busy || Boolean(rebookingId)} onClick={() => repeatBooking(booking)}>{rebookingId === booking.id ? <Loader2 className="cb-spinner" size={17} aria-hidden="true" /> : <RotateCcw size={17} aria-hidden="true" />}{tr('account.bookAgain')}</button><BookingShareControls bookingId={booking.id} />{rebookErrorId === booking.id && <p role="alert" className="cb-alert">{tr('account.rebookError')}</p>}</div>}
               </div>
             </article>;
