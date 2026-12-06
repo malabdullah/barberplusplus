@@ -1638,8 +1638,9 @@
       "methodsUnavailable": "Payment methods couldn’t be loaded. You’ll choose how to pay on MyFatoorah’s page.",
       "remainderTitle": "Pay the remaining {{amount}} with",
       "walletBalance": "Balance {{amount}}",
-      "notAvailableYet": "Not available yet",
-      "unavailableNote": "Online payment isn’t available yet. You can pay at the shop."
+      "unavailableNote": "Online payment is coming soon. You can pay at the shop.",
+      "comingSoon": "Coming soon",
+      "notAvailable": "Not available"
     },
     "payAtShop": "Pay at the shop",
     "paymentHint": "No online payment is required for this booking.",
