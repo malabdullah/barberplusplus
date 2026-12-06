@@ -59,8 +59,10 @@ needed, and none can remove a favourite except an explicit heart tap.
   at least one bookable service), matching English or Arabic names and areas, with a
   heart on each result; it never starts a booking. Signed-in customers also get the
   "Save for next time" hearts on the `/book` review step before confirming, on the
-  group booking review and confirmation, and by the shop and barber of every
-  appointment in My appointments, upcoming as well as past. All use the existing
+  group booking review and confirmation, and by the shop and barber of each
+  appointment in My appointments (upcoming and past; the shop heart is new on
+  past visits too) when their IDs are known. Shops without a city are left out of
+  the search because they cannot be booked. All use the existing
   favourites contract; no backend or database change.
 - **Your barbers on Home.** Signed-in customers with favourites see up to eight
   (barbers first, then shops) under the three ways to book. Book again opens

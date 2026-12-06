@@ -151,7 +151,7 @@ export default function GroupBooking() {
     <section className="cf-empty"><Users size={34} aria-hidden="true" /><h2>{tr('signInTitle')}</h2><p>{tr('signInText')}</p><Link className="cb-primary" to="/customer/sign-in">{t('customerAuth.signIn')}</Link></section></>);
   if (catalogError || !branch || !barber || !services.length) return shell(<>{back}<p className="cb-alert" role="alert">{tr(catalogError ? 'errors.UNAVAILABLE' : 'chooseBarberFirst')}</p></>);
   // Optional hearts for this visit's shop and barber; saving never changes the booking.
-  const favourites = <ConfirmationFavourites arabic={false} receipt={{ branchId: branch.id, branchName: name(branch), barberId: barber.id, barberName: name(barber) }} />;
+  const favourites = <ConfirmationFavourites arabic={false} disabled={busy} receipt={{ branchId: branch.id, branchName: name(branch), barberId: barber.id, barberName: name(barber) }} />;
   if (receipt) return shell(<>
     <header className="ca-account-heading"><div><p className="ca-eyebrow"><CheckCircle2 size={16} aria-hidden="true" /> {tr('bookedEyebrow')}</p><h1>{tr('bookedTitle', { count: receipt.bookings.length })}</h1></div></header>
     <p className="gb-lead">{tr('bookedText', { shop: name(branch), barber: name(barber) })}</p>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { Loader2, MapPin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import FavouriteButton from './FavouriteButton';
 import BookingImage from './BookingImage';
@@ -10,7 +10,11 @@ import { shopWording } from '../../utils/customerTerminology';
 
 const FIRST_PAGE = 8;
 const PAGE = 12;
-const fold = value => String(value || '').toLocaleLowerCase().normalize('NFKD').replace(/[ً-ٰٟ̀-ͯ]/g, '');
+// Match regardless of case, accents, Arabic diacritics, tatweel, final forms and digit style.
+const fold = value => String(value || '').normalize('NFKD').toLocaleLowerCase()
+  .replace(/[\u064B-\u065F\u0670\u0300-\u036f\u0640]/g, '')
+  .replace(/[\u0622\u0623\u0625]/g, '\u0627').replace(/[\u0649\u06CC]/g, '\u064A').replace(/\u0629/g, '\u0647')
+  .replace(/[\u0660-\u0669]/g, digit => String(digit.charCodeAt(0) - 0x660));
 
 // Search the bookable shops and barbers and save any of them with the heart.
 // Only adds or removes favourites; it never starts or changes a booking.
@@ -33,7 +37,7 @@ export default function FavouriteFinder({ disabled = false }) {
   const cityLabel = shop => shop?.city ? t(`customerBooking.cities.${shop.city}`, { defaultValue: arabic && shop.cityAr || shop.city }) : '';
   const entries = useMemo(() => {
     if (!catalog) return [];
-    const shops = new Map(catalog.branches.filter(shop => isFavouriteTarget(shop.id)).map(shop => [shop.id, shop]));
+    const shops = new Map(catalog.branches.filter(shop => isFavouriteTarget(shop.id) && shop.city).map(shop => [shop.id, shop]));
     const shopRows = [...shops.values()].map(shop => ({ kind: 'shop', id: shop.id, item: shop, shop,
       text: [shop.name, shop.nameAr, shop.area, shop.areaAr, shop.city, shop.cityAr].map(fold).join(' ') }));
     const barberRows = catalog.barbers.filter(barber => isFavouriteTarget(barber.id) && shops.has(barber.branchId)
@@ -54,7 +58,7 @@ export default function FavouriteFinder({ disabled = false }) {
         placeholder={tr('searchPlaceholder')} onChange={event => setQuery(event.target.value)} disabled={!catalog} />
     </div>
     {failed ? <p className="cb-alert" role="status">{tr('catalogError')} <button type="button" className="cb-text-button" onClick={() => setRetry(value => value + 1)}>{tr('retry')}</button></p>
-      : !catalog ? null
+      : !catalog ? <p className="ca-loading" role="status"><Loader2 className="cb-spinner" size={20} aria-hidden="true" />{t('customerAuth.loading')}</p>
         : !matches.length ? <p className="cf-group-empty" role="status">{tr('noMatches')}</p>
           : <div className="cf-list">{matches.slice(0, limit).map(entry => <article className="cf-item" key={`${entry.kind}:${entry.id}`}>
             <BookingImage src={entry.kind === 'shop' ? entry.item.logoUrl : entry.item.avatarUrl} name={display(entry.item)} person={entry.kind === 'barber'} />

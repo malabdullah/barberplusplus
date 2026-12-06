@@ -91,7 +91,7 @@ export default function CustomerFavourites() {
         </article>)}</div>}
       </section>)}
     </>}
-    {!authLoading && !loading && customer && <FavouriteFinder disabled={Boolean(booking)} />}
+    {!authLoading && customer && <FavouriteFinder disabled={Boolean(booking)} />}
     {review && <dialog ref={dialog} className="cf-review" aria-labelledby="cf-review-title" onCancel={event => { if (booking) event.preventDefault(); else setReview(null); }}><h2 id="cf-review-title">{tr('reviewLocation')}</h2><p>{tr('locationChanged')}</p><strong>{display(review.name, review.nameAr)}</strong><p>{display(review.shopName, review.shopNameAr)} · {cityLabel(review)}</p><div><button type="button" className="cb-primary" disabled={Boolean(booking)} onClick={() => startBooking(review, true)}>{tr('continueServices')}</button><button type="button" className="cb-secondary" disabled={Boolean(booking)} onClick={() => setReview(null)}>{t('customerAuth.cancel')}</button></div></dialog>}
     {/* Keep resumes the booking in progress; dismissing (Escape, back) keeps it and stays here. */}
     <ReplaceBookingDialog id="cf-replace" open={Boolean(pending)} onKeep={() => { setPending(null); navigate('/book'); }} onDismiss={dismiss} onReplace={() => { const choice = pending; setPending(null); if (choice) start(choice.draft); }} />

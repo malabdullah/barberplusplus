@@ -53,6 +53,7 @@
 .cf-prompt-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
 .cf-prompt-done { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--booking-link); }
 .ca-booking-barber, .ca-booking-shop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ca-booking-shop { flex: 1 1 auto; }
 .ca-booking-barber p { margin: 0; }
 /* Optional hearts on the booking confirmation. */
 .cf-confirmation { margin-block: 20px; padding-block: 16px; border-block: 1px solid var(--booking-divider); }
