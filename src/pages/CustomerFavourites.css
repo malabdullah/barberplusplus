@@ -52,7 +52,7 @@
 .cf-prompt-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .cf-prompt-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
 .cf-prompt-done { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: var(--booking-link); }
-.ca-booking-barber { display: flex; align-items: center; gap: 8px; }
+.ca-booking-barber, .ca-booking-shop { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ca-booking-barber p { margin: 0; }
 /* Optional hearts on the booking confirmation. */
 .cf-confirmation { margin-block: 20px; padding-block: 16px; border-block: 1px solid var(--booking-divider); }
@@ -63,3 +63,13 @@
 .cf-confirmation li > span { display: flex; flex-direction: column; min-width: 0; }
 .cf-confirmation li strong { overflow-wrap: anywhere; }
 .cf-confirmation li strong + span { font-size: 13px; color: var(--booking-muted); }
+/* Find and save new favourites on the Favourites page. */
+.cf-add { margin-top: 44px; }
+.cf-add > header { padding-bottom: 16px; border-bottom: 1px solid var(--booking-divider); }
+.cf-add h2 { font: 600 22px/1.5 var(--font-body); margin: 0 0 4px; }
+.cf-add > header p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--booking-muted); }
+.cf-add .cf-search { margin-top: 20px; max-width: 480px; }
+.cf-add .cf-item { align-items: center; padding-block: 16px; }
+.cf-add .cf-item h3 { font-size: 16px; margin-bottom: 2px; }
+.cf-add .cb-image { width: 48px; height: 48px; flex-basis: 48px; }
+.cf-add-more { margin-top: 20px; min-height: 44px; }

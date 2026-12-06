@@ -2129,7 +2129,16 @@
     "savedShop": "صالون محفوظ",
     "bookAgain": "احجز مجددًا",
     "bookShop": "احجز في هذا الصالون",
-    "viewDetails": "عرض التفاصيل"
+    "viewDetails": "عرض التفاصيل",
+    "addTitle": "أضف إلى المفضلة",
+    "addHint": "ابحث عن صالون أو حلاق واضغط على القلب لحفظه.",
+    "searchLabel": "ابحث في الصالونات والحلاقين",
+    "searchPlaceholder": "صالون أو حلاق أو منطقة",
+    "noMatches": "لا توجد صالونات أو حلاقون مطابقون لبحثك.",
+    "showMore": "عرض المزيد",
+    "catalogError": "تعذّر تحميل الصالونات والحلاقين. يرجى المحاولة مرة أخرى.",
+    "retry": "حاول مرة أخرى",
+    "barberAt": "حلاق في {{shop}}"
   },
   "customerPeople": {
     "title": "الأشخاص الذين أحجز لهم",
@@ -2236,7 +2245,9 @@
     },
     "forPerson": "لـ {{name}} · حجز جماعي",
     "forMe": "لك · حجز جماعي",
-    "serviceNumber": "{{service}} ({{number}} من {{count}})"
+    "serviceNumber": "{{service}} ({{number}} من {{count}})",
+    "paymentTitle": "الدفع",
+    "onlineNotForGroups": "الدفع الإلكتروني غير متاح لحجوزات المجموعات حاليًا."
   },
   "accountMode": {
     "noOtherBarbers": "لا يوجد حلاقون آخرون متاحون",

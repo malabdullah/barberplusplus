@@ -54,6 +54,14 @@ needed, and none can remove a favourite except an explicit heart tap.
   shows hearts for the booked barber and shop for signed-in customers. The client
   adds the booked `branchId`/`barberId` to its own saved receipt for this; receipts
   restored after an online payment do not carry them, so no hearts show there.
+- **Add from anywhere (6 Dec 2026, owner request).** The Favourites page has an
+  "Add favourites" search over the public booking catalogue (shops, and barbers with
+  at least one bookable service), matching English or Arabic names and areas, with a
+  heart on each result; it never starts a booking. Signed-in customers also get the
+  "Save for next time" hearts on the `/book` review step before confirming, on the
+  group booking review and confirmation, and by the shop and barber of every
+  appointment in My appointments, upcoming as well as past. All use the existing
+  favourites contract; no backend or database change.
 - **Your barbers on Home.** Signed-in customers with favourites see up to eight
   (barbers first, then shops) under the three ways to book. Book again opens
   `/book` at services for a barber or at barber choice for a shop, with fresh
