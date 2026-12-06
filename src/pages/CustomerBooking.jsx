@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Calendar, Check, CheckCircle2, Clock, CreditCard, Download, Hourglass, Loader2, Search, ShieldCheck, Split, Store, UserRound, RotateCcw, Wallet } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Calendar, Check, CheckCircle2, Clock, CreditCard, Download, Hourglass, Loader2, Search, ShieldCheck, Split, Store, UserRound, RotateCcw, Wallet } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../context/CustomerFavouritesContext';
 import { usePublicNavigationBusy } from '../components/Public/PublicNavigationContext';
@@ -37,8 +37,9 @@ const PANELS = ['city', 'shop', 'barber', 'services', 'time', 'details'];
 const ERROR_CODES = ['BILLING_BOOKING_UNAVAILABLE', 'SELF_BOOKING_NOT_ALLOWED', 'INVALID_DETAILS', 'INVALID_CODE', 'VERIFICATION_REQUIRED', 'SLOT_UNAVAILABLE', 'INVALID_DATE', 'INVALID_SELECTION', 'BOOKING_UNAVAILABLE', 'BOOKING_POLICY_CHANGED', 'PHONE_IN_USE', 'PHONE_TEST_NUMBER', 'PHONE_RATE_LIMIT', 'PHONE_UNAVAILABLE', 'PHONE_CHANGED', 'BOOKING_RATE_LIMIT', 'EMAIL_REQUIRED', 'UPAYMENTS_NOT_AVAILABLE', 'UPAYMENTS_CHECK_UNAVAILABLE', 'SHOP_PAYMENT_CHANGED', 'PAYMENTS_PAUSED'];
 
 
-function BookingSection({ id, title, summary, open, onEdit, onDone, editLabel, doneLabel, feedback, children, disabled }) {
+function BookingSection({ id, title, summary, open, onEdit, onDone, editLabel, doneLabel, feedback, children, disabled, back }) {
   return <section id={id} className={`cb-appointment-section ${open ? 'is-open' : ''} ${!open && !summary ? 'is-pending' : ''}`} aria-labelledby={`${id}-title`} data-booking-section={id}>
+    {open && back}
     <div className="cb-section-heading">
       <h2 id={`${id}-title`} tabIndex={-1}>{title}</h2>
       {!open && summary && <button type="button" className="cb-text-button" onClick={onEdit} disabled={disabled} aria-label={`${editLabel}: ${title}`} aria-expanded={false} aria-controls={`${id}-content`}>{editLabel}</button>}
@@ -575,11 +576,39 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
     return t(`bookingPolicy.${action}By`, { date: label });
   };
 
+  const stepOpen = { city: panel === 'city', shop: panel === 'shop' && Boolean(city), barber: panel === 'barber', services: panel === 'services' && Boolean(barber), time: panel === 'time', details: panel === 'details' && Boolean(time) };
+  const anyStepOpen = Object.values(stepOpen).some(Boolean);
+  const backTo = target => <button type="button" className="cb-back" disabled={busy} onClick={() => editSection(target)}><ArrowLeft size={18} className="cb-directional" aria-hidden="true" />{tr(`stepBack.${target}`)}</button>;
+  const maxBookingDate = selectedPackage ? [selectedPackage.endsOn, addBookingDays(getKuwaitDate(), barber?.maxBookingDays || 30)].sort()[0] : addBookingDays(getKuwaitDate(), barber?.maxBookingDays || 30);
+  const dayChoices = Array.from({ length: 14 }, (_, index) => addBookingDays(getKuwaitDate(), index)).filter(value => value <= maxBookingDate && (!selectedPackage?.startsOn || value >= selectedPackage.startsOn));
+  const dayParts = value => {
+    const day = new Date(`${value}T12:00:00+03:00`);
+    return { weekday: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'Asia/Kuwait' }).format(day), day: new Intl.DateTimeFormat(locale, { day: 'numeric', timeZone: 'Asia/Kuwait' }).format(day) };
+  };
+  const pickDate = value => { setDate(value); setTime(''); setPanel('time'); setError(''); };
+  const slotGroups = ['morning', 'afternoon', 'evening'].map(key => ({ key, slots: slots.filter(slot => {
+    const hour = Number(slot.slice(0, 2));
+    return key === 'morning' ? hour < 12 : key === 'afternoon' ? hour >= 12 && hour < 17 : !(hour < 17);
+  }) })).filter(group => group.slots.length);
+  const showTicket = !catalogLoading && !receipt && (!finalDetails || ((customer || (guest && !needsOnlineAccount)) && !showPhoneVerification));
+  const stubSteps = ['barber', 'services', 'time', 'details'];
+  const stubStep = Math.max(0, stubSteps.indexOf(panel));
+  const shortDate = value => new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kuwait' }).format(new Date(`${value}T12:00:00+03:00`));
+  const stubLine = time && date ? `${shortDate(date)} · ${timeLabel(time)}` : selectedServices.length ? totalLabel : barber ? name(barber) : branch ? name(branch) : cityName(city);
+  const stubDetail = time && selectedServices.length ? money(price) : barber && branch ? `${name(barber)} · ${name(branch)}` : '';
+  const ticketRows = [
+    branch && ['shop', tr('steps.branch'), name(branch)],
+    barber && ['barber', tr('steps.barber'), name(barber)],
+    selectedPackage && ['package', t('packages.package'), name(selectedPackage)],
+    selectedServices.length > 0 && ['services', tr('steps.services'), `${selectedServices.map(name).join(isArabic ? '، ' : ', ')} · ${tr('minutes', { count: duration })}`],
+    time && ['time', tr('steps.time'), `${shortDate(date)} · ${timeLabel(time)}`],
+    selectedServices.length > 0 && ['total', tr('total'), money(price)],
+  ].filter(Boolean);
   const bookingError = error && <div className="cb-alert" role="alert"><span>{errorText(error)}</span>{(catalogError || slotError) && <button type="button" disabled={busy} onClick={() => { setError(''); if (catalogError) setReload(value => value + 1); else setSlotRetry(value => value + 1); }}>{tr('retry')}</button>}</div>;
 
-  return <div className="customer-booking" dir={isArabic ? 'rtl' : 'ltr'}>
+  return <div className={`customer-booking cb-air ${!receipt && anyStepOpen ? 'cb-step-flow' : ''}`} dir={isArabic ? 'rtl' : 'ltr'}>
 
-    <div className="cb-layout">
+    <div className={`cb-layout ${showTicket ? 'has-ticket' : receipt ? 'is-receipt' : ''}`}>
       <main className="cb-main" id="booking-content">
         {!receipt && <div className="cb-progress" role="status">
           <span>{tr('onePage.sectionOf', { current: panelIndex + 1, total: PANELS.length })}</span>
@@ -593,11 +622,21 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           {onClearSelection && <button className="cb-text-button" type="button" disabled={busy} onClick={onClearSelection} data-clear-booking><RotateCcw size={16} aria-hidden="true" />{t('bookingFinder.clearSelection')}</button>}
         </div>}
         {accountError && <p className="cb-alert" role="alert">{t('accountMode.loadFailed')} <button type="button" className="cb-text-button" onClick={refresh}>{t('common.retry')}</button></p>}
-        {!receipt && ['shopUnavailable', 'barberUnavailable'].includes(rebookNotice) && <p className="cb-alert" role="status">{tr(`rebooking.${rebookNotice}`)}</p>}
+        {!receipt && ['shopUnavailable', 'barberUnavailable'].includes(rebookNotice) && <p className="cb-alert cb-note" role="status">{tr(`rebooking.${rebookNotice}`)}</p>}
         {catalogError && bookingError}
         {catalogLoading ? <div className="cb-loading" role="status"><Loader2 size={22} className="cb-spinner" />{tr('loading')}</div> : receipt ? <div className="cb-success">
-          <div className="cb-reference"><ShieldCheck size={20} aria-hidden="true" /><span>{tr('reference')} <strong dir="ltr">{receipt.reference}</strong></span></div>
-          {renderSummary(receipt)}
+          <section className="cb-ticket" aria-label={tr('ticket.label')}>
+            <div className="cb-ticket-top">
+              <span className={`cb-badge ${awaitingConfirmation ? 'is-pending' : 'is-confirmed'}`}>{awaitingConfirmation ? <Clock size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}{tr(awaitingConfirmation ? 'ticket.pending' : 'ticket.confirmed')}</span>
+              <p className="cb-ticket-time"><bdi>{timeLabel(receipt.time)}</bdi></p>
+              <p className="cb-ticket-date">{dateLabel(receipt.date)}</p>
+            </div>
+            <div className="cb-ticket-tear" aria-hidden="true" />
+            <div className="cb-ticket-bottom">
+              <div className="cb-reference"><ShieldCheck size={20} aria-hidden="true" /><span>{tr('reference')} <strong dir="ltr">{receipt.reference}</strong></span></div>
+              {renderSummary(receipt)}
+            </div>
+          </section>
           <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr(receipt.paidOnline ? 'onlinePayment.paid' : 'payAtShop')}</span></p>
           {customer && <ConfirmationFavourites receipt={receipt} arabic={isArabic} />}
           <section className="cb-account-choice" aria-label={tr('accountChoice.saveTitle')}>
@@ -620,16 +659,16 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <BookingSection feedback={panel === 'city' && !catalogError ? bookingError : null} id="choose-city" title={tr('titles.city')} summary={cityName(city)} open={panel === 'city'} onEdit={() => editSection('city')} onDone={() => openPanel('shop')} editLabel={tr('edit')} doneLabel={tr('guided.done')} disabled={busy}>
             <div className="cb-city-step"><CityPicker groups={cityGroups} value={city} onChange={changeCity} cityName={cityName} governorateName={governorateName} disabled={busy || !cities.length} />{cities.length === 0 && !error && <p className="cb-empty">{tr('noCities')}</p>}</div>
           </BookingSection>
-          <BookingSection feedback={panel === 'shop' && !catalogError ? bookingError : null} id="choose-shop" title={tr('titles.branch')} summary={name(branch)} open={panel === 'shop' && Boolean(city)} onEdit={() => editSection('shop')} onDone={() => openPanel('barber')} editLabel={tr('edit')} doneLabel={tr('guided.done')} disabled={busy}>
+          <BookingSection feedback={panel === 'shop' && !catalogError ? bookingError : null} back={backTo('city')} id="choose-shop" title={tr('titles.branch')} summary={name(branch)} open={panel === 'shop' && Boolean(city)} onEdit={() => editSection('shop')} onDone={() => openPanel('barber')} editLabel={tr('edit')} doneLabel={tr('guided.done')} disabled={busy}>
               <label className="cb-field-label" htmlFor="branch-search">{tr('searchLabel')}</label><div className="cb-search"><Search size={23} aria-hidden="true" /><input id="branch-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={tr('searchPlaceholder')} /></div><p className="cb-result-count" aria-live="polite">{tr('branchesCount', { count: branches.length })}</p>
               <fieldset className="cb-options"><legend className="sr-only">{tr('titles.branch')}</legend>{branches.map(item => <div key={item.id} className="cf-select-row"><label className={`cb-option ${branchId === item.id ? 'selected' : ''}`}><input type="radio" name="branch" value={item.id} checked={branchId === item.id} onClick={() => { if (branchId === item.id) openPanel('barber'); }} onChange={() => selectBranch(item.id)} /><BookingImage src={item.logoUrl} name={name(item)} /><span className="cb-option-copy"><strong>{name(item)}</strong><span>{(isArabic ? item.areaAr : item.area) || item.address || item.city}</span><CatalogRating rating={item.rating} /></span><span className="cb-radio" aria-hidden="true">{branchId === item.id && <Check size={17} />}</span></label><FavouriteButton kind="shop" targetId={item.id} name={name(item)} disabled={busy} /></div>)}</fieldset>
               {branches.length === 0 && <div className="cb-empty"><Store size={28} aria-hidden="true" /><h2>{tr('noBranches')}</h2><p>{tr('noBranchesHint')}</p>{query && <button type="button" className="cb-text-button" onClick={() => setQuery('')}>{tr('clearSearch')}</button>}</div>}
           </BookingSection>
-          <BookingSection feedback={panel === 'barber' && !catalogError ? bookingError : null} id="choose-barber" title={tr('titles.barber')} summary={name(barber)} open={panel === 'barber'} onEdit={() => editSection('barber')} editLabel={tr('edit')} doneLabel={tr('guided.done')} onDone={() => openPanel('services')} disabled={busy}>
+          <BookingSection feedback={panel === 'barber' && !catalogError ? bookingError : null} back={backTo('shop')} id="choose-barber" title={tr('titles.barber')} summary={name(barber)} open={panel === 'barber'} onEdit={() => editSection('barber')} editLabel={tr('edit')} doneLabel={tr('guided.done')} onDone={() => openPanel('services')} disabled={busy}>
               <fieldset className="cb-options"><legend className="sr-only">{tr('titles.barber')}</legend>{barbers.map(item => <div key={item.id} className="cf-select-row"><label className={`cb-option ${barberId === item.id ? 'selected' : ''}`}><input type="radio" name="barber" checked={barberId === item.id} onClick={() => { if (barberId === item.id) openPanel('services'); }} onChange={() => selectBarber(item.id)} /><BookingImage src={item.avatarUrl} name={name(item)} person /><span className="cb-option-copy"><strong>{name(item)}</strong><span>{tr('servicesCount', { count: getBarberServices(catalog, branchId, item.id).length })}</span><CatalogRating rating={item.rating} /></span><span className="cb-radio" aria-hidden="true">{barberId === item.id && <Check size={17} />}</span></label><FavouriteButton kind="barber" targetId={item.id} name={name(item)} disabled={busy} /></div>)}</fieldset>
               {branch && !barbers.length && <div className="cb-empty"><UserRound size={28} /><h2>{ownShopProfile ? t('accountMode.noOtherBarbers') : tr('noBarbers')}</h2><p>{ownShopProfile ? t('accountMode.chooseOtherShop') : tr('noBarbersHint')}</p><button type="button" className="cb-text-button" onClick={() => editSection('shop')}>{tr('changeBranch')}</button></div>}
           </BookingSection>
-          <BookingSection feedback={panel === 'services' && !catalogError ? bookingError : null} id="choose-services" title={tr('steps.services')} summary={selectedServices.map(name).join(isArabic ? '، ' : ', ')} open={panel === 'services' && Boolean(barber)} onEdit={() => openPanel('services')} editLabel={tr('edit')} disabled={busy}>
+          <BookingSection feedback={panel === 'services' && !catalogError ? bookingError : null} back={backTo('barber')} id="choose-services" title={tr('steps.services')} summary={selectedServices.map(name).join(isArabic ? '، ' : ', ')} open={panel === 'services' && Boolean(barber)} onEdit={() => openPanel('services')} editLabel={tr('edit')} disabled={busy}>
                 {packagesLoading && <p role="status">{tr('loading')}</p>}
                 {packagesError && <p className="cb-alert" role="alert">{t('packages.errors.UNAVAILABLE')} <button className="cb-text-button" type="button" onClick={() => setPackageRetry(value => value + 1)}>{tr('retry')}</button></p>}
                 {!packagesLoading && packageInvalid && <p className="cb-alert" role="alert">{t(`packages.errors.${availablePackage ? 'PACKAGE_DATE_UNAVAILABLE' : 'PACKAGE_UNAVAILABLE'}`)}</p>}
@@ -638,12 +677,13 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                 {barber && draft?.bookingMode !== 'time' && <p className="cb-helper"><Link className="cb-text-button" to={`/book/group?shop=${encodeURIComponent(branchId)}&barber=${encodeURIComponent(barberId)}`}>{t('groupBooking.entryLink')}</Link></p>}
                 {draft?.bookingMode === 'time' && <p className="cb-helper">{t('bookingFinder.serviceFit')} <button type="button" className="cb-text-button" onClick={() => editSection('range')}>{t('bookingFinder.changeRange')}</button></p>}<p className="cb-helper"><Clock size={17} aria-hidden="true" />{tr('serviceHint')}</p>
           </BookingSection>
-          <BookingSection feedback={panel === 'time' && !catalogError ? bookingError : null} id="choose-time" title={tr('steps.time')} summary={time ? `${dateLabel(date)} · ${timeLabel(time)}` : ''} open={panel === 'time'} onEdit={() => openPanel('time')} editLabel={tr('edit')} doneLabel={tr('guided.done')} onDone={() => openPanel('details')} disabled={busy || !appointmentReady}>
-                <label htmlFor="booking-date" className="cb-field-label">{tr('dateLabel')}</label><div className="cb-date-field"><input className="cb-input cb-date" id="booking-date" type="date" readOnly={draft?.bookingMode === 'time'} value={date} min={getKuwaitDate()} max={selectedPackage ? [selectedPackage.endsOn, addBookingDays(getKuwaitDate(), barber?.maxBookingDays || 30)].sort()[0] : addBookingDays(getKuwaitDate(), barber?.maxBookingDays || 30)} onChange={event => { setDate(event.target.value); setTime(''); setPanel('time'); setError(''); }} required /></div>{draft?.bookingMode === 'time' && <button className="cb-text-button" type="button" onClick={() => editSection('range')}>{t('bookingFinder.changeRange')} <bdi>{draft.rangeStart}–{draft.rangeEnd}</bdi></button>}<p className="cb-helper">{tr('kuwaitTime')}</p><h3 className="cb-time-heading">{tr('timeLabel')}</h3>
-                {slotsLoading ? <p className="cb-loading" role="status"><Loader2 size={20} className="cb-spinner" />{tr('loadingTimes')}</p> : <fieldset className="cb-time-options"><legend className="sr-only">{tr('timeLabel')}</legend>{slots.map(slot => <label key={slot} className={time === slot ? 'selected' : ''}><input type="radio" name="time" checked={time === slot} onChange={() => { setTime(slot); openPanel('details'); setError(''); }} /><span>{timeLabel(slot)}</span>{time === slot && <Check size={15} aria-hidden="true" />}</label>)}</fieldset>}
-                {checkingAvailability && !slotsLoading && !slots.length && !slotError && <div className="cb-empty"><Calendar size={28} aria-hidden="true" /><h3>{tr('noTimes')}</h3><p>{tr('noTimesHint')}</p></div>}
+          <BookingSection feedback={panel === 'time' && !catalogError ? bookingError : null} back={backTo('services')} id="choose-time" title={tr('steps.time')} summary={time ? `${dateLabel(date)} · ${timeLabel(time)}` : ''} open={panel === 'time'} onEdit={() => openPanel('time')} editLabel={tr('edit')} doneLabel={tr('guided.done')} onDone={() => openPanel('details')} disabled={busy || !appointmentReady}>
+                {draft?.bookingMode !== 'time' && dayChoices.length > 1 && <div className="cb-days" role="group" aria-label={tr('dayChoices')}>{dayChoices.map(value => { const parts = dayParts(value); return <button key={value} type="button" className="cb-day" aria-label={dateLabel(value)} aria-pressed={date === value} disabled={busy} onClick={() => pickDate(value)}><span>{value === getKuwaitDate() ? tr('today') : parts.weekday}</span><strong>{parts.day}</strong></button>; })}</div>}
+                <label htmlFor="booking-date" className="cb-field-label">{tr('dateLabel')}</label><div className="cb-date-field"><input className="cb-input cb-date" id="booking-date" type="date" readOnly={draft?.bookingMode === 'time'} value={date} min={getKuwaitDate()} max={maxBookingDate} onChange={event => pickDate(event.target.value)} required /></div>{draft?.bookingMode === 'time' && <button className="cb-text-button" type="button" onClick={() => editSection('range')}>{t('bookingFinder.changeRange')} <bdi>{draft.rangeStart}–{draft.rangeEnd}</bdi></button>}<p className="cb-helper">{tr('kuwaitTime')}</p><h3 className="cb-time-heading">{tr('timeLabel')}</h3>
+                {slotsLoading ? <p className="cb-loading" role="status"><Loader2 size={20} className="cb-spinner" />{tr('loadingTimes')}</p> : <fieldset className="cb-time-fieldset"><legend className="sr-only">{tr('timeLabel')}</legend>{slotGroups.map(group => <div key={group.key} className="cb-slot-group" role="group" aria-label={tr(`dayParts.${group.key}`)}><p className="cb-slot-group-title" aria-hidden="true">{tr(`dayParts.${group.key}`)}</p><div className="cb-time-options">{group.slots.map(slot => <label key={slot} className={time === slot ? 'selected' : ''}><input type="radio" name="time" checked={time === slot} onChange={() => { setTime(slot); openPanel('details'); setError(''); }} /><span>{timeLabel(slot)}</span>{time === slot && <Check size={15} aria-hidden="true" />}</label>)}</div></div>)}</fieldset>}
+                {checkingAvailability && !slotsLoading && !slots.length && !slotError && <div className="cb-empty"><Calendar size={28} aria-hidden="true" /><h3>{tr('noTimes')}</h3><p>{tr('noTimesHint')}</p>{draft?.bookingMode !== 'time' && date < maxBookingDate && <button type="button" className="cb-secondary" disabled={busy} onClick={() => pickDate(addBookingDays(date, 1))}>{tr('tryNextDay')}</button>}</div>}
           </BookingSection>
-          <BookingSection feedback={panel === 'details' && !catalogError && !inlinePhoneError ? bookingError : null} id="choose-details" title={tr('guided.details')} summary={time ? customer?.name || (details.name && details.email ? `${details.name} · ${details.email}` : '') : ''} open={panel === 'details' && Boolean(time)} onEdit={() => openPanel('details')} editLabel={tr('edit')} disabled={busy || !appointmentReady}>
+          <BookingSection feedback={panel === 'details' && !catalogError && !inlinePhoneError ? bookingError : null} back={backTo('time')} id="choose-details" title={tr('guided.details')} summary={time ? customer?.name || (details.name && details.email ? `${details.name} · ${details.email}` : '') : ''} open={panel === 'details' && Boolean(time)} onEdit={() => openPanel('details')} editLabel={tr('edit')} disabled={busy || !appointmentReady}>
               {time && date && <>
                 {!customer && !accountLoading && <section className="cb-account-choice" aria-labelledby="booking-account-choice-title">
                   <h3 id="booking-account-choice-title">{tr('accountChoice.title')}</h3><p data-work-account={(workOnly && !needsOnlineAccount) || undefined}>{workOnly && !needsOnlineAccount ? t('bookingFinder.workAccount') : tr('accountChoice.hint')}</p>
@@ -689,7 +729,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                   {phoneChallenge && <button type="button" className="cb-secondary"
                     onClick={() => phoneChallenge.abort()}>{tr('phoneVerification.cancel')}</button>}
                 </form>}
-                {confirmationRequired && time && <p className="cb-alert" role="status">{t('autoConfirmation.beforeBooking')}</p>}
+                {confirmationRequired && time && <p className="cb-alert cb-note" role="status">{t('autoConfirmation.beforeBooking')}</p>}
                 {bookingPolicy && time && <div className="cb-account-choice">
                   <h3>{t('bookingPolicy.checkoutTitle')}</h3>
                   <p>{policyDeadline(bookingPolicy.cancel_minutes, 'cancel')}</p>
@@ -735,20 +775,22 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                       {unavailableProviderRows({ name: 'payment-method', t })}
                       <p className="pm-note" role="note">{tr('onlinePayment.unavailableNote')}</p>
                     </PaymentCard>
-                  : !canPayOnline && !needsOnlineAccount && <p className="cb-alert" role="status">{paymentsPaused ? tr('errors.PAYMENTS_PAUSED') : t('shopPayment.onlineUnavailable')}</p>)}
+                  : !canPayOnline && !needsOnlineAccount && <p className="cb-alert cb-note" role="status">{paymentsPaused ? tr('errors.PAYMENTS_PAUSED') : t('shopPayment.onlineUnavailable')}</p>)}
               </>}
           </BookingSection>
         </>}
-        {!catalogLoading && !receipt && (!finalDetails || ((customer || (guest && !needsOnlineAccount)) && !showPhoneVerification)) && <footer className="cb-actions">
-          <div className="cb-action-context" aria-live="polite">{selectedServices.length ? totalLabel : branch ? tr('branchSelected', { name: name(branch) }) : cityName(city)}</div>
-          <div className="cb-action-buttons">
-            {finalDetails
-              ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? (cardPart && offeredMethods.length ? 'onlinePayment.payNow' : 'onlinePayment.continue') : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy || methodsPending))
-              : <button id="booking-next" type="button" className="cb-primary" disabled={!canContinue || busy || catalogError}
-                onClick={() => openPanel(PANELS[panelIndex + 1])}>{nextLabel}<ArrowRight size={20} className="cb-directional" /></button>}
-          </div>
-        </footer>}
       </main>
+        {showTicket && <footer className="cb-actions"><div className="cb-stub-inner">
+        <div className="cb-stub-pips" aria-hidden="true">{stubSteps.map((step, index) => <span key={step} className={index <= stubStep ? 'is-done' : ''} />)}</div>
+        {ticketRows.length > 0 && <div className="cb-stub-summary"><p className="cb-stub-label">{tr('ticket.yourBooking')}</p><dl>{ticketRows.map(([key, label, value]) => <div key={key}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>}
+        <div className="cb-action-context" aria-live="polite"><strong>{stubLine}</strong>{stubDetail && <span>{stubDetail}</span>}</div>
+        <div className="cb-action-buttons">
+          {finalDetails
+            ? bookingSubmit(requestOnlineApproval ? t('bWallet.sendRequest') : tr(phoneCheckPending || !checkoutPolicy ? 'phoneVerification.checking' : payOnline ? (cardPart && offeredMethods.length ? 'onlinePayment.payNow' : 'onlinePayment.continue') : 'confirm'), Boolean(paymentUnavailable || phoneCheckPending || !checkoutPolicy || methodsPending))
+            : <button id="booking-next" type="button" className="cb-primary" disabled={!canContinue || busy || catalogError}
+              onClick={() => openPanel(PANELS[panelIndex + 1])}>{nextLabel}<ArrowRight size={20} className="cb-directional" /></button>}
+        </div>
+        </div></footer>}
     </div>
   </div>;
 }

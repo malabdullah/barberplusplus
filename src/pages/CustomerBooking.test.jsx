@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nextProvider } from 'react-i18next';
 import i18next from 'i18next';
@@ -745,5 +745,44 @@ describe('one payment list at checkout', () => {
     expect(await screen.findByRole('group', { name: ar.customerBooking.onlinePayment.selectTitle })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: ar.customerBooking.onlinePayment.methods.KNET })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: ar.customerBooking.payAtShop })).toBeChecked();
+  });
+});
+
+describe('ink ticket booking steps', () => {
+  async function openTimes() {
+    changeCity('Kuwait City');
+    fireEvent.click(screen.getByRole('radio', { name: /Seafront/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Omar/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Haircut/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to date & time', exact: true })).toBeEnabled());
+    click('Continue to date & time');
+  }
+  it('picks a day from the chips, groups times by part of day and offers the next day when a day is empty', async () => {
+    customerBookingService.getSlots.mockImplementation(async ({ date }) => ({ slots: date === getKuwaitDate() ? [] : ['09:30', '13:00', '18:15'] }));
+    await openTimes();
+    expect(await screen.findByText('No times available on this date')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try the next day' }));
+    const tomorrow = addBookingDays(getKuwaitDate(), 1);
+    await waitFor(() => expect(screen.getByLabelText('Select a date')).toHaveValue(tomorrow));
+    expect(await screen.findByRole('radio', { name: /9:30/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Morning' })).getByRole('radio', { name: /9:30/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Afternoon' })).getByRole('radio', { name: /1:00/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Evening' })).getByRole('radio', { name: /6:15/ })).toBeInTheDocument();
+    const days = within(screen.getByRole('group', { name: 'Choose a day' })).getAllByRole('button');
+    expect(days[0]).toHaveTextContent('Today');
+    expect(days).toHaveLength(14);
+    expect(days[1]).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(days[0]);
+    await waitFor(() => expect(screen.getByLabelText('Select a date')).toHaveValue(getKuwaitDate()));
+    expect(customerBookingService.getSlots).toHaveBeenLastCalledWith(expect.objectContaining({ date: getKuwaitDate() }));
+  });
+  it('shows a back link to the previous step and keeps the choices on the ticket', async () => {
+    await openTimes();
+    expect(screen.getByRole('button', { name: 'Back to services' })).toBeInTheDocument();
+    expect(screen.getByText('Your booking')).toBeInTheDocument();
+    expect(within(document.querySelector('.cb-stub-summary')).getByText('Seafront shop')).toBeInTheDocument();
+    expect(within(document.querySelector('.cb-stub-summary')).getByText('Omar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to services' }));
+    expect(screen.getByRole('checkbox', { name: /Haircut/ })).toBeVisible();
   });
 });

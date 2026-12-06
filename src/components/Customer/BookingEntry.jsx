@@ -35,7 +35,7 @@ export default function BookingEntry({ target }) {
     return () => { current = false; };
   }, [target.kind, target.targetId, target.invalid, authLoading, retry]);
   const keep = () => navigate('/book', { replace: true });
-  return <div className="customer-booking bs-page" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}><main className="bs-main">
+  return <div className="customer-booking cb-air bs-page" dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'}><main className="bs-main">
     {error ? <section className="bs-state"><h1>{tr(error === 'unavailable' ? 'unavailableTitle' : 'errorTitle')}</h1><p role="alert">{tr(error)}</p>
       <button className="cb-secondary" type="button" onClick={keep}>{tr('back')}</button>{error === 'error' && <button className="cb-secondary" type="button" onClick={() => setRetry(value => value + 1)}>{t('customerBooking.retry')}</button>}</section>
       : <p className="cb-loading" role="status"><Loader2 className="cb-spinner" size={24} aria-hidden="true" />{t('customerBooking.loading')}</p>}
