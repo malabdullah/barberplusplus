@@ -61,7 +61,7 @@ test('allows each role only its own listed operations', () => {
     ['public', 'GET', `${TEST_ORIGIN}/book`], ['public', 'POST', `${TEST_ORIGIN}/test-api/customer-booking`, '{"action":"discovery-filters"}'],
     ['manager', 'GET', `${api}/rest/v1/bookings?select=id`], ['manager', 'POST', `${api}/rest/v1/rpc/manager_finances`, '{"p_action":"options"}'],
     ['manager', 'POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"list"}'], ['manager', 'POST', `${TEST_ORIGIN}/test-api/myfatoorah-subscription`, '{"action":"read"}'],
-    ['customer', 'POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":"profile"}'], ['agent', 'HEAD', `${api}/rest/v1/barbers`], ['agent', 'POST', `${api}/rest/v1/rpc/get_managers`, ''],
+    ['customer', 'POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":"profile"}'], ['customer', 'POST', `${TEST_ORIGIN}/test-api/customer-booking`, '{"action":"catalog"}'], ['agent', 'HEAD', `${api}/rest/v1/barbers`], ['agent', 'POST', `${api}/rest/v1/rpc/get_managers`, ''],
     ['agent', 'POST', `${api}/auth/v1/factors/${id}/verify`, '{}', { aal: 'aal1' }], ['barber', 'POST', `${api}/auth/v1/logout?scope=local`],
   ]) assert.equal(decide(method, url, body, scope(role, changes)).allowed, true, `${role} ${method} ${url}`);
 });
@@ -69,6 +69,7 @@ test('allows each role only its own listed operations', () => {
 test('refuses operations that belong to another role', () => {
   for (const [role, method, url, body] of [
     ['public', 'GET', `${api}/rest/v1/bookings`], ['public', 'POST', `${TEST_ORIGIN}/test-api/customer-auth`, '{"action":"profile"}'], ['public', 'POST', `${api}/auth/v1/token?grant_type=password`, JSON.stringify({ email: account('manager').email })],
+    ['public', 'POST', `${TEST_ORIGIN}/test-api/customer-booking`, '{"action":"catalog"}'], ['barber', 'POST', `${TEST_ORIGIN}/test-api/customer-booking`, '{"action":"catalog"}'],
     ['customer', 'GET', `${api}/rest/v1/bookings`], ['customer', 'POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"list"}'], ['customer', 'POST', `${api}/rest/v1/rpc/staff_reports`, '{"p_action":"options"}'],
     ['barber', 'POST', `${TEST_ORIGIN}/test-api/invite-barber`, '{"action":"list"}'], ['barber', 'POST', `${api}/rest/v1/rpc/manager_finances`, '{"p_action":"options"}'],
     ['manager', 'GET', `${api}/rest/v1/audit_logs`], ['manager', 'POST', `${api}/rest/v1/rpc/b_wallet`, '{"p_action":"status"}'], ['agent', 'POST', `${api}/rest/v1/rpc/subscription_billing`, '{"p_action":"detail"}'],
