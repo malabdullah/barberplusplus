@@ -21,6 +21,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { format } from 'date-fns';
 import './BarberDashboard.css';
+import BookingPersonName from '../../components/Bookings/BookingPersonName';
 
 function MetricCard({ icon: Icon, label, value, subValue, trend, color, delay, t }) {
   return (
@@ -72,7 +73,7 @@ const TodayBookingItem = memo(function TodayBookingItem({ booking, onComplete, o
         <span className="today-booking-duration">{booking.duration} {t('common.min')}</span>
       </div>
       <div className="today-booking-details">
-        <div className="today-booking-customer">{booking.customerName}</div>
+        <div className="today-booking-customer"><BookingPersonName booking={booking} /></div>
         <div className="today-booking-service">{booking.serviceName}</div>
       </div>
       <div className="today-booking-actions">
@@ -368,7 +369,7 @@ export default function BarberDashboard() {
                         <CheckCircle size={16} strokeWidth={2} />
                       </div>
                       <div className="completed-booking-info">
-                        <span className="completed-booking-customer">{booking.customerName}</span>
+                        <span className="completed-booking-customer"><BookingPersonName booking={booking} /></span>
                         <span className="completed-booking-service">
                           {booking.serviceName} • {booking.price} {t('common.currency')}
                         </span>

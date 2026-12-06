@@ -1,0 +1,3 @@
+.booking-person { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.booking-person-name { overflow-wrap: anywhere; }
+.booking-person-group { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; color: var(--text-primary); background: var(--status-info-bg); border: 1px solid var(--status-info); white-space: nowrap; }

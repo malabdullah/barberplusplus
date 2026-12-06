@@ -53,7 +53,7 @@ version. They are not permission to enable a held capability or rerun old comman
 |---|---|---|
 | Customer identity/contact | `customerAuth.service.js`, `customer-auth`, canonical database routines | [Canonical profile](canonical-customer-profile.md), [shared work/customer modes](unified-customer-work-test.md) |
 | Checkout and uncertain writes | `customerBooking.service.js`, `customer-booking`, booking guards | [Checkout](customer-booking-checkout.md), [discovery](booking-discovery.md), [booking emails/contact policy](customer-booking-emails.md) |
-| Favourites / history / ratings | Customer services and authenticated account routines | [Favourites](customer-favourites.md), [history](customer-rebooking-test.md), current source and PRD |
+| Favourites / history / ratings | Customer services and authenticated account routines | [Favourites](customer-favourites.md), [group booking and saved people](group-booking.md), [history](customer-rebooking-test.md), current source and PRD |
 | Public sharing / deep links | `bookingShare.service.js`, `booking-share`, booking-link helpers | [Permanent sharing](permanent-booking-sharing.md), [navigation](shared-booking-navigation.md), [app links](live-booking-app-links.md) |
 | Account sessions / deletion | `accountTools.service.js`, `customerDeletion.service.js`, `account-tools`, `customer-account-deletion` | [Account tools](account-tools-test.md), [deletion](customer-account-deletion-release.md), [password contract](security/customer-password-handoff.md) |
 | Team / shop setup | Team auth, invitation, setup/publication services and role-checked routines | [Invitations](shop-barber-invitations.md), [wizard](manager-setup-wizard.md), [onboarding follow-ups](onboarding-followups-test-20261125.md) |

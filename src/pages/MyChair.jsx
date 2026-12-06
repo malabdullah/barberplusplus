@@ -9,6 +9,7 @@ import { getKuwaitDate } from '../utils/customerBooking';
 import MyAvailability from './barber/MyAvailability';
 import MyProfile from './barber/MyProfile';
 import './MyChair.css';
+import BookingPersonName from '../components/Bookings/BookingPersonName';
 
 const pageSize = 20;
 const views = ['upcoming', 'history', 'profile', 'hours', 'preferences'];
@@ -64,7 +65,7 @@ function ChairAppointments({ chair, history }) {
                 return (
                   <li key={booking.id}>
                     <div>
-                      <strong>{booking.customerName || t('chair.appointment')}</strong>
+                      <strong><BookingPersonName booking={booking} fallback={t('chair.appointment')} /></strong>
                       <p>{dateFormat.format(new Date(`${booking.date}T${booking.time.slice(0, 5)}:00+03:00`))}</p>
                       {booking.packageSnapshot && <p className="package-badge">{i18n.language.startsWith('ar') && booking.packageSnapshot.name_ar || booking.packageSnapshot.name}</p>}
                       {names.length > 0 && <p>{names.join(t('chair.separator'))}</p>}

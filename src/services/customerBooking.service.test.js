@@ -77,3 +77,13 @@ it('surfaces a rejected customer-capable credential instead of retrying as a gue
   await expect(customerBookingService.search({ mode: 'shop' })).rejects.toThrow('VERIFICATION_REQUIRED');
   expect(functionFetch).toHaveBeenCalledOnce();
 });
+
+it('reports a gateway error page or empty body as UNAVAILABLE, not a parse error', async () => {
+  const page = { ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } };
+  functionFetch.mockResolvedValue(page);
+  await expect(customerBookingService.groupBook({})).rejects.toThrow(/^UNAVAILABLE$/);
+  functionFetch.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } });
+  await expect(customerBookingService.book({})).rejects.toThrow(/^UNAVAILABLE$/);
+  functionFetch.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'GROUP_PAY_AT_SHOP_ONLY' }) });
+  await expect(customerBookingService.groupBook({})).rejects.toThrow(/^GROUP_PAY_AT_SHOP_ONLY$/);
+});

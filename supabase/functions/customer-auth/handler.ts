@@ -162,6 +162,17 @@ export function createCustomerAuthHandler(deps: Dependencies) {
         if(action!=='favourites-list' && (!['shop','barber'].includes(String(body.kind)) || !uuid.test(String(body.targetId))))return reply(400,{error:'INVALID_REQUEST'});
         return reply(200,{favourites:await deps.rpc(action,{...identity,kind:body.kind,target_id:body.targetId})});
       }
+      if (['people-list','people-save','people-remove'].includes(action)) {
+        const token=req.headers.get('authorization')?.replace(/^Bearer /i,'') || '';
+        const identity=await deps.identity(token);
+        if(!identity)return reply(401,{error:'AUTH_REQUIRED'});
+        const personId=body.personId===undefined||body.personId===null||body.personId==='' ? undefined : body.personId;
+        if(personId!==undefined && !uuid.test(String(personId)))return reply(400,{error:'INVALID_REQUEST'});
+        if(action==='people-remove' && personId===undefined)return reply(400,{error:'INVALID_REQUEST'});
+        if(action==='people-save' && (typeof body.name!=='string' || body.name.length>200))return reply(400,{error:'INVALID_PERSON_NAME'});
+        // Owner and session always come from the verified token, never the body.
+        return reply(200,await deps.rpc(action,{...identity,...(action==='people-save'?{name:body.name}:{}),...(personId?{person_id:personId}:{})}));
+      }
       if (action === 'wallet-cancel') {
         if (deps.environment !== 'cloud-test' || deps.appUrl !== 'https://barber-test.alabdullah-cs.workers.dev'
           || deps.cloudTestProjectRef !== 'qvkucvcjmojjbphlzlks') return reply(404,{error:'NOT_AVAILABLE'});
@@ -289,6 +300,8 @@ export function createCustomerAuthHandler(deps: Dependencies) {
       if (message === 'INVALID_RATING') return reply(400, { error: message });
       if(/FAVOURITE_UNAVAILABLE/.test(message))return reply(409,{error:'FAVOURITE_UNAVAILABLE'});
       if(/FAVOURITES_LIMIT/.test(message))return reply(409,{error:'FAVOURITES_LIMIT'});
+      if(/PEOPLE_LIMIT|PERSON_EXISTS|PERSON_NOT_FOUND/.test(message))return reply(409,{error:message.match(/PEOPLE_LIMIT|PERSON_EXISTS|PERSON_NOT_FOUND/)![0]});
+      if(/INVALID_PERSON_NAME/.test(message))return reply(400,{error:'INVALID_PERSON_NAME'});
       if(/PHONE_IN_USE/.test(message))return reply(409,{error:'PHONE_IN_USE'});
       if(/INVALID_PHONE/.test(message))return reply(400,{error:'INVALID_DETAILS'});
       if(message==='STAFF_ACCOUNT')return reply(403,{error:'STAFF_ACCOUNT'});

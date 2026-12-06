@@ -27,6 +27,8 @@ type Dependencies = {
   close?: (id: string) => Promise<{ found: boolean; closed: boolean }>;
   recover?: (proof: Proof) => Promise<Record<string, unknown> | null>;
   booking: (action: string, data: Body) => Promise<unknown>;
+  // Back-to-back visits for several people with one barber; all or nothing.
+  groupBooking?: (action: 'slots' | 'book', data: Body) => Promise<unknown>;
   shopPaymentPolicy?: boolean;
   paymentPilot?: {
     // New payments are paused (checks, reconciliation and refunds continue).
@@ -61,6 +63,15 @@ export function createCustomerBookingHandler(deps: Dependencies) {
   // if the provider accepts a second confirmation of that challenge.
   const challengeBookingId = async (session: string) => {
     const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', await key!, encoder.encode('phone-checkout:' + session)));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes.slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  };
+  // Each person's booking ID derives from the signed checkout ID, so a retry
+  // of the same checkout can only return the same bookings.
+  const groupBookingId = async (checkout: string, index: number) => {
+    const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', await key!, encoder.encode(`group-booking:${checkout}:${index}`)));
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
     const hex = Array.from(bytes.slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -166,7 +177,7 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       }
       // Recovery capabilities remain valid across policy switches. New proof and
       // booking requests always read the authoritative policy; errors fail closed.
-      const policyActions = ['phone-config', 'phone-start', 'phone-confirm', 'account-proof', 'guest-proof', 'book', 'claim-booking'];
+      const policyActions = ['phone-config', 'phone-start', 'phone-confirm', 'account-proof', 'guest-proof', 'book', 'group-book', 'claim-booking'];
       const checkoutPolicy = policyActions.includes(String(body.action)) && deps.checkoutPolicy ? await deps.checkoutPolicy() : 'standard';
       const emailOnly = checkoutPolicy === 'email_only';
       const phoneConfig = emailOnly ? undefined : configuredPhone;
@@ -356,6 +367,65 @@ export function createCustomerBookingHandler(deps: Dependencies) {
         delete proof.code;
         return reply(200, { verification: await sign({ ...proof, purpose: 'verified', expires: Date.now() + 10 * 60_000 }) });
       }
+      if (body.action === 'group-slots' || body.action === 'group-book') {
+        if (!deps.groupBooking) return reply(404, { error: 'NOT_AVAILABLE' });
+        const people = body.people as Body[];
+        if (!uuid.test(String(body.branchId)) || !uuid.test(String(body.barberId))
+          || typeof body.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)
+          || !Array.isArray(people) || people.length < 2 || people.length > 10
+          || people.some(person => !person || typeof person !== 'object' || Array.isArray(person)
+            || !Array.isArray(person.serviceIds) || person.serviceIds.length < 1 || person.serviceIds.length > 10
+            || person.serviceIds.some(id => typeof id !== 'string' || !uuid.test(id))
+            || new Set(person.serviceIds).size !== person.serviceIds.length
+            || (person.name != null && (typeof person.name !== 'string' || person.name.length > 200)))) {
+          return reply(400, { error: 'INVALID_SELECTION' });
+        }
+        const base: Body = { branch_id: body.branchId, barber_id: body.barberId, date: body.date };
+        // Group visits are paid at the shop. customer_group_booking refuses a
+        // new group at a shop taking online payment only, for every client and
+        // inside the booking transaction, after returning a stored group to a
+        // retry; so no payment check runs here, before recovery.
+        if (body.action === 'group-slots') {
+          return reply(200, await deps.groupBooking('slots', { ...base, people: people.map(person => ({ service_ids: person.serviceIds })) }));
+        }
+        const proof = await verify(body.verification, 'verified');
+        if (!proof) return reply(401, { error: 'VERIFICATION_REQUIRED' });
+        // Saved people belong to an account, so group booking needs one.
+        if (!proof.user_id) return reply(401, { error: 'AUTH_REQUIRED' });
+        if (phoneConfig && !proof.phone_verified) return reply(428, { error: 'PHONE_VERIFICATION_REQUIRED' });
+        const account = await readAccount();
+        if (!account || account.id !== proof.user_id || account.session_id !== proof.session_id) return reply(401, { error: 'VERIFICATION_REQUIRED' });
+        if (proof.account_contact === 'email' && account.email?.toLowerCase() !== proof.email) return reply(401, { error: 'VERIFICATION_REQUIRED' });
+        if (phoneConfig && (account.phone !== proof.phone || account.countryCode !== proof.country_code || !await isAccountPhoneVerified(account))) {
+          return reply(428, { error: 'PHONE_VERIFICATION_REQUIRED' });
+        }
+        if (typeof body.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)
+          || (body.notes !== undefined && (typeof body.notes !== 'string' || body.notes.length > 500))
+          || people.some(person => ('expectedPrice' in person || 'expectedDuration' in person)
+            && (typeof person.expectedPrice !== 'string' || !/^\d{1,8}(\.\d{1,3})?$/.test(person.expectedPrice)
+              || typeof person.expectedDuration !== 'string' || !/^\d{1,3}$/.test(person.expectedDuration)))) {
+          return reply(400, { error: 'INVALID_REQUEST' });
+        }
+        if (body.bookingPolicy !== undefined) {
+          const policy = body.bookingPolicy as Body | null;
+          const validMinutes = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 525600;
+          if (!policy || !validMinutes(policy.cancel_minutes) || !validMinutes(policy.reschedule_minutes)) return reply(400, { error: 'INVALID_REQUEST' });
+          base.booking_policy = { cancel_minutes: policy.cancel_minutes, reschedule_minutes: policy.reschedule_minutes };
+        }
+        const data: Body = { ...base, name: proof.name, phone: proof.phone, country_code: proof.country_code, time: body.time,
+          notes: body.notes || '', language: body.language === 'ar' ? 'ar' : 'en', account_user_id: proof.user_id, session_id: proof.session_id,
+          people: await Promise.all(people.map(async (person, index) => ({
+            id: await groupBookingId(proof.id, index), service_ids: person.serviceIds,
+            person_name: typeof person.name === 'string' && person.name.trim() ? person.name : null,
+            ...('expectedPrice' in person ? { expected_price: person.expectedPrice, expected_duration: person.expectedDuration } : {}),
+          }))) };
+        try { return reply(200, await deps.groupBooking('book', data)); }
+        catch (failure) {
+          // Same single retry as one booking: these SQLSTATEs guarantee rollback.
+          if (!(failure instanceof Error) || !/^(40P01|40001)\b/.test(failure.message)) throw failure;
+          return reply(200, await deps.groupBooking('book', data));
+        }
+      }
       if (!['slots', 'book'].includes(String(body.action)) || !uuid.test(String(body.branchId)) || !uuid.test(String(body.barberId))
         || !Array.isArray(body.serviceIds) || body.serviceIds.length < 1 || body.serviceIds.length > 10
         || body.serviceIds.some(id => typeof id !== 'string' || !uuid.test(id))
@@ -444,6 +514,9 @@ export function createCustomerBookingHandler(deps: Dependencies) {
       if (packageFailure) return reply(409, { error: packageFailure });
       if (/BILLING_BOOKING_UNAVAILABLE/.test(message)) return reply(409, { error: 'BOOKING_UNAVAILABLE', reason: 'SHOP_ACCESS_REQUIRED' });
       if (/SELF_BOOKING_NOT_ALLOWED/.test(message)) return reply(409, { error: 'SELF_BOOKING_NOT_ALLOWED' });
+      if (/GROUP_TOO_LARGE/.test(message)) return reply(400, { error: 'GROUP_TOO_LARGE' });
+      if (/GROUP_PAY_AT_SHOP_ONLY/.test(message)) return reply(409, { error: 'GROUP_PAY_AT_SHOP_ONLY' });
+      if (/INVALID_PERSON_NAME/.test(message)) return reply(400, { error: 'INVALID_PERSON_NAME' });
       // During a pause an online-only shop refuses pay at the shop; say that
       // online payment is paused rather than that the shop changed its methods.
       if (/SHOP_PAYMENT_CHANGED/.test(message)) return reply(409, { error: pausedPilot ? 'PAYMENTS_PAUSED' : 'SHOP_PAYMENT_CHANGED' });

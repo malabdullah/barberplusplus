@@ -42,6 +42,7 @@ import { BOOKING_STATUSES } from '../../constants/bookingStatuses';
 import { appointmentDate } from '../../utils/customerRebooking';
 import { getAddedByConfig } from '../../constants/addedByTypes';
 import './MyBookings.css';
+import BookingPersonName from '../../components/Bookings/BookingPersonName';
 
 // Icon mapping for actor types
 const ADDED_BY_ICONS = {
@@ -118,7 +119,7 @@ function BookingCard({ booking, onEdit }) {
     <div className={`booking-card status-${status.color}`} onClick={() => onEdit(booking)}>
       <div className="booking-card-time">{booking.time}</div>
       <div className="booking-card-content">
-        <div className="booking-card-customer">{booking.customerName}</div>
+        <div className="booking-card-customer"><BookingPersonName booking={booking} /></div>
         <div className="booking-card-service">{booking.serviceName}</div>
       </div>
       <div className={`booking-card-status ${status.color}`}>{status.label}</div>
@@ -157,7 +158,7 @@ function BookingDetails({ booking, onClose, onStatusChange, services, barberData
           <User size={18} strokeWidth={1.5} />
           <div>
             <span className="detail-label">Customer</span>
-            <span className="detail-value">{booking.customerName}</span>
+            <span className="detail-value"><BookingPersonName booking={booking} /></span>
           </div>
         </div>
         <BookingContact booking={booking} />

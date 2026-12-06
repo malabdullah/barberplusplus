@@ -23,6 +23,7 @@ import BookingShareControls from '../components/Customer/BookingShareControls';
 import BookingImage from '../components/Customer/BookingImage';
 import FavouriteButton from '../components/Customer/FavouriteButton';
 import FavouriteFeedback from '../components/Customer/FavouriteFeedback';
+import ConfirmationFavourites from '../components/Customer/ConfirmationFavourites';
 import { validatePhoneNumber } from '../utils/validation';
 import { addBookingDays, downloadBookingCalendar, getBarberServices, getKuwaitDate, safeBookingUrl, searchBranches } from '../utils/customerBooking';
 import { onlinePaymentsEnabled } from '../lib/runtimeConfig';
@@ -477,7 +478,8 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
         return;
       }
       const result = await customerBookingService.book(booking);
-      const confirmed = { ...result, accountSaved: Boolean(customer) };
+      // The booked shop and barber ids let the confirmation offer favourites.
+      const confirmed = { ...result, accountSaved: Boolean(customer), branchId: selection.branchId, barberId: selection.barberId };
       saveBookingReceipt(confirmed, customer ? undefined : details.email); setReceipt(confirmed);
     } catch (failure) {
       if (failure.message === 'PHONE_CANCELLED') return;
@@ -597,6 +599,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
           <div className="cb-reference"><ShieldCheck size={20} aria-hidden="true" /><span>{tr('reference')} <strong dir="ltr">{receipt.reference}</strong></span></div>
           {renderSummary(receipt)}
           <p className="cb-payment"><Store size={20} aria-hidden="true" /><span>{tr(receipt.paidOnline ? 'onlinePayment.paid' : 'payAtShop')}</span></p>
+          {customer && <ConfirmationFavourites receipt={receipt} arabic={isArabic} />}
           <section className="cb-account-choice" aria-label={tr('accountChoice.saveTitle')}>
             {receipt.accountSaved ? <><p role="status"><CheckCircle2 size={20} aria-hidden="true" />{tr('accountChoice.saved')}</p><Link className="cb-text-button" to="/customer/account">{t('customerAuth.myAccount')}</Link></> : <>
               <h2>{tr('accountChoice.saveTitle')}</h2><p>{tr('accountChoice.saveHint')}</p>
@@ -632,6 +635,7 @@ export function CustomerBookingCheckout({ initialDraft, scopedCatalog, cityMetad
                 {!packagesLoading && packageInvalid && <p className="cb-alert" role="alert">{t(`packages.errors.${availablePackage ? 'PACKAGE_DATE_UNAVAILABLE' : 'PACKAGE_UNAVAILABLE'}`)}</p>}
                 <PackagePicker offers={selectedPackage && !availablePackage ? [{ ...selectedPackage, unavailable: true }, ...packages] : packages} selected={packageOfferId} services={services} onChange={selectPackage} disabled={busy || packagesLoading} />
                 <fieldset className="cb-options" disabled={!barber}><legend className="sr-only">{tr('titles.services')}</legend>{services.map(item => <label key={item.id} className={`cb-option cb-service ${serviceIds.includes(item.id) ? 'selected' : ''}`}><input type="checkbox" disabled={selectedPackage?.serviceIds.includes(item.id) || (!serviceIds.includes(item.id) && (serviceIds.length >= 10 || duration + item.duration > (draft?.bookingMode === 'time' ? catalog.maxDuration || 480 : 480)))} checked={serviceIds.includes(item.id)} onChange={() => toggleService(item.id)} /><span className="cb-option-copy"><strong>{name(item)}</strong><span>{tr('minutes', { count: item.duration })}</span></span><strong className="cb-service-price">{selectedPackage?.serviceIds.includes(item.id) ? t('packages.included') : money(item.price)}</strong><span className="cb-radio cb-checkbox" aria-hidden="true">{serviceIds.includes(item.id) && <Check size={17} />}</span></label>)}</fieldset>
+                {barber && draft?.bookingMode !== 'time' && <p className="cb-helper"><Link className="cb-text-button" to={`/book/group?shop=${encodeURIComponent(branchId)}&barber=${encodeURIComponent(barberId)}`}>{t('groupBooking.entryLink')}</Link></p>}
                 {draft?.bookingMode === 'time' && <p className="cb-helper">{t('bookingFinder.serviceFit')} <button type="button" className="cb-text-button" onClick={() => editSection('range')}>{t('bookingFinder.changeRange')}</button></p>}<p className="cb-helper"><Clock size={17} aria-hidden="true" />{tr('serviceHint')}</p>
           </BookingSection>
           <BookingSection feedback={panel === 'time' && !catalogError ? bookingError : null} id="choose-time" title={tr('steps.time')} summary={time ? `${dateLabel(date)} · ${timeLabel(time)}` : ''} open={panel === 'time'} onEdit={() => openPanel('time')} editLabel={tr('edit')} doneLabel={tr('guided.done')} onDone={() => openPanel('details')} disabled={busy || !appointmentReady}>

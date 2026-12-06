@@ -495,3 +495,87 @@ Deno.test('the website lists enabled methods and passes a valid pick; native and
   strict.equal(approval.status, 200);
   strict.deepEqual(approvals, ['KNET']);
 });
+
+Deno.test('group booking needs a live signed-in account and derives stable per-person booking IDs', async () => {
+  let active = true; const calls: { action: string; data: Record<string, unknown> }[] = [];
+  const handler = make({ customer: async (token: string) => active && token === 'customer-token' ? { id: 'customer', session_id: 'session', name: 'Account Name', phone: '50000099', countryCode: '+965' } : null,
+    groupBooking: async (action: string, data: Record<string, unknown>) => { calls.push({ action, data }); return action === 'slots' ? { slots: ['10:00'] } : { group_id: 'g', bookings: [] }; } });
+  const authorized = (body: unknown) => { const original = request(body); const headers = new Headers(original.headers); headers.set('authorization', 'Bearer customer-token'); return new Request(original, { headers }); };
+  const people = [{ serviceIds: [selection.serviceIds[0]], name: null }, { serviceIds: [selection.serviceIds[0]], name: 'Ali', expectedPrice: '5', expectedDuration: '30' }];
+  const group = { branchId: selection.branchId, barberId: selection.barberId, date: selection.date, people };
+  assert((await handler(request({ action: 'group-slots', ...group }))).status === 200);
+  assert(JSON.stringify(calls[0].data.people) === JSON.stringify([{ service_ids: people[0].serviceIds }, { service_ids: people[1].serviceIds }]));
+  // A guest proof cannot book a group.
+  const guest = await (await handler(request({ action: 'guest-proof', name: 'Guest Name', countryCode: '+965', phone: '50000099' }))).json();
+  assert((await handler(request({ action: 'group-book', ...group, time: '10:00', verification: guest.verification }))).status === 401);
+  const proof = await (await handler(authorized({ action: 'account-proof' }))).json();
+  assert((await handler(authorized({ action: 'group-book', ...group, time: '10:00', verification: proof.verification, name: 'Forged', phone: '99999999' }))).status === 200);
+  assert((await handler(authorized({ action: 'group-book', ...group, time: '10:00', verification: proof.verification }))).status === 200);
+  const [first, retry] = calls.filter(call => call.action === 'book').map(call => call.data);
+  assert(first.name === 'Account Name' && first.phone === '50000099' && first.account_user_id === 'customer' && first.session_id === 'session');
+  const ids = (first.people as Record<string, unknown>[]).map(person => person.id);
+  assert(ids.length === 2 && new Set(ids).size === 2 && ids.every(id => /^[0-9a-f-]{36}$/.test(String(id))));
+  assert(JSON.stringify((retry.people as Record<string, unknown>[]).map(person => person.id)) === JSON.stringify(ids), 'a retry reuses the same booking IDs');
+  const [me, ali] = first.people as Record<string, unknown>[];
+  assert(me.person_name === null && ali.person_name === 'Ali' && ali.expected_price === '5' && !('expected_price' in me));
+  active = false;
+  assert((await handler(authorized({ action: 'group-book', ...group, time: '10:00', verification: proof.verification }))).status === 401);
+});
+
+Deno.test('group booking rejects malformed people and maps group errors', async () => {
+  const handler = make({ groupBooking: async () => { throw Error('P0001 GROUP_TOO_LARGE'); } });
+  const one = { serviceIds: [selection.serviceIds[0]] };
+  const group = { branchId: selection.branchId, barberId: selection.barberId, date: selection.date };
+  for (const people of [[one], [one, { serviceIds: [] }], [one, { serviceIds: ['bad'] }], [one, { serviceIds: [selection.serviceIds[0], selection.serviceIds[0]] }],
+    [one, { ...one, name: 7 }], [one, { ...one, name: 'x'.repeat(201) }], Array(11).fill(one), 'two']) {
+    assert((await handler(request({ action: 'group-slots', ...group, people }))).status === 400);
+  }
+  const response = await handler(request({ action: 'group-slots', ...group, people: [one, one] }));
+  assert(response.status === 400 && (await response.json()).error === 'GROUP_TOO_LARGE');
+  assert((await make()(request({ action: 'group-slots', ...group, people: [one, one] }))).status === 404, 'missing dependency stays unavailable');
+});
+
+Deno.test('a group retry after a lost reply recovers the stored group though the shop turned online-only; a new group is refused', async () => {
+  const appUrl = 'https://app.example.test'; const ref = 'abcdefghijklmnopqrst'; const cloudAccessKey = 'test-gateway-secret-with-enough-characters';
+  // Mirrors customer_group_booking: a stored group is returned first, then the
+  // current shop payment method is checked for a new group only.
+  let method = 'at_shop'; const stored = new Map<string, Record<string, unknown>>(); const singleActions: string[] = [];
+  const groupBooking = async (action: string, data: Record<string, unknown>) => {
+    const people = data.people as Record<string, unknown>[];
+    const ids = people.map(person => String(person.id ?? ''));
+    if (action === 'book' && ids.every(id => stored.has(id))) return { group_id: ids[0], bookings: ids.map(id => stored.get(id)) };
+    if (method === 'online') throw Error('P0001 GROUP_PAY_AT_SHOP_ONLY');
+    if (action === 'slots') return { slots: ['10:00'] };
+    ids.forEach((id, index) => stored.set(id, { id, person_name: people[index].person_name }));
+    return { group_id: ids[0], bookings: ids.map(id => stored.get(id)) };
+  };
+  const handler = make({ environment: 'cloud-test', appUrl, publicUrl: 'https://' + ref + '.supabase.co', cloudTestProjectRef: ref, cloudAccessKey, shopPaymentPolicy: true,
+    customer: async (token: string) => token === 'customer-token' ? { id: 'customer', session_id: 'session', name: 'Account Name', phone: '50000099', countryCode: '+965' } : null,
+    booking: async (action: string) => { singleActions.push(action); return { pay_at_shop: method !== 'online', slots: [] }; }, groupBooking });
+  const call = (body: unknown, web = true) => handler(new Request(appUrl, { method: 'POST', body: JSON.stringify(body),
+    headers: { Origin: appUrl, 'x-cloud-test-key': cloudAccessKey, authorization: 'Bearer customer-token', ...(web ? { 'x-barber-test-web': '1' } : {}) } }));
+  const people = [{ serviceIds: selection.serviceIds, name: null }, { serviceIds: selection.serviceIds, name: 'Ali' }];
+  const group = { action: 'group-book', branchId: selection.branchId, barberId: selection.barberId, date: selection.date, time: '10:00', people };
+  const proof = await (await call({ action: 'account-proof' })).json();
+  const first = await call({ ...group, verification: proof.verification });
+  assert(first.status === 200, 'first confirmation is stored');
+  const original = await first.json();
+  assert(stored.size === 2);
+  // The reply above is lost; the shop then switches to online payment only.
+  method = 'online';
+  const retry = await call({ ...group, verification: proof.verification });
+  assert(retry.status === 200, 'the identical signed retry recovers the stored group');
+  strict.deepEqual(await retry.json(), original);
+  assert(stored.size === 2, 'recovery books nobody new');
+  // A fresh checkout under the same policy is refused, from the website and
+  // from a client that sends no payment capability marker.
+  for (const web of [true, false]) {
+    const fresh = await (await call({ action: 'account-proof' }, web)).json();
+    const refused = await call({ ...group, verification: fresh.verification }, web);
+    assert(refused.status === 409 && (await refused.json()).error === 'GROUP_PAY_AT_SHOP_ONLY');
+    const slots = await call({ action: 'group-slots', branchId: selection.branchId, barberId: selection.barberId, date: selection.date, people }, web);
+    assert(slots.status === 409 && (await slots.json()).error === 'GROUP_PAY_AT_SHOP_ONLY');
+  }
+  assert(stored.size === 2, 'a refused group books nobody');
+  assert(!singleActions.includes('shop-payment-slots'), 'no gateway payment check runs before recovery');
+});

@@ -30,7 +30,7 @@ Deno.serve(withErrorReporting('customer-auth', createCustomerAuthHandler({
     }
     const androidPush=action.startsWith('android-push-');
     const androidApi=Deno.env.get('APP_ENV')==='production'?'customer_android_live_push_api':'customer_android_push_api';
-    const result=await admin.rpc(androidPush ? androidApi : action.startsWith('push-') ? 'customer_push_api' : action.startsWith('favourites-') ? 'customer_favourites_api' : 'customer_account_api',{p_action:androidPush?action.slice(8):action,p_data:data});
+    const result=await admin.rpc(androidPush ? androidApi : action.startsWith('push-') ? 'customer_push_api' : action.startsWith('favourites-') ? 'customer_favourites_api' : action.startsWith('people-') ? 'customer_people_api' : 'customer_account_api',{p_action:androidPush?action.slice(8):action,p_data:data});
     if(result.error)throw Error(result.error.message);
     if(action==='update-profile') {
       const changed=await admin.auth.admin.updateUserById(String(result.data.id),{user_metadata:{name:result.data.name}});
