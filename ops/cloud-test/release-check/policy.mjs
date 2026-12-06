@@ -9,8 +9,9 @@ const DENIAL = { manage_administrators: ['list'] };
 // Function -> allowed actions. invite-barber:list also counts against a rate limit.
 const SCOPES = {
   public: { tables: [], rpcs: {}, functions: { 'customer-booking': ['discovery-filters'] } },
-  // For a stored customer these reads never create a profile.
-  customer: { tables: [], rpcs: { ...DENIAL, b_wallet: ['status'] }, functions: { 'account-tools': ['sessions', 'status'], 'customer-auth': ['bookings', 'favourites-list', 'profile'], 'customer-booking': ['discovery-filters'] } },
+  // For a stored customer these reads never create a profile. customer-booking:catalog
+  // is the public bookable catalogue the Favourites search reads; it changes nothing.
+  customer: { tables: [], rpcs: { ...DENIAL, b_wallet: ['status'] }, functions: { 'account-tools': ['sessions', 'status'], 'customer-auth': ['bookings', 'favourites-list', 'profile'], 'customer-booking': ['catalog', 'discovery-filters'] } },
   barber: { tables: STAFF_TABLES, rpcs: { ...DENIAL, barber_availability: ['get'], staff_reports: ['options'] }, functions: {} },
   manager: { tables: STAFF_TABLES, rpcs: { ...DENIAL, manager_finances: ['options'], shop_settlements: ['shops'], staff_reports: ['options'], subscription_billing: ['businesses', 'detail'] }, functions: { 'invite-barber': ['list'], 'myfatoorah-subscription': ['read'] } },
   agent: { tables: [...STAFF_TABLES, 'audit_logs'], rpcs: { ...DENIAL, admin_manager_statuses: null, count_users_by_role: null, get_managers: null, subscription_billing: ['businesses'] }, functions: {} },
