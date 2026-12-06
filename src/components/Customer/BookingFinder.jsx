@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, Calendar, Clock, Loader2, Search, Store, UserRound, RotateCcw } from 'lucide-react';
+import { ArrowRight, Calendar, Clock, Loader2, Search, Store, UserRound, RotateCcw } from 'lucide-react';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
 import { useCustomerFavourites } from '../../context/CustomerFavouritesContext';
 import { customerBookingService } from '../../services/customerBooking.service';
@@ -142,15 +142,23 @@ export default function BookingFinder({ checkout: Checkout }) {
   if (catalog) return <Checkout initialDraft={draft} scopedCatalog={catalog} cityMetadata={filters} onEditProvider={edit} onClearSelection={clearSelection} />;
   const hasSelection = Boolean(mode || draft.city || draft.branchId || draft.barberId || draft.date || query);
   const resetButton = <button className="cb-text-button" type="button" onClick={clearSelection} data-clear-booking><RotateCcw size={16} aria-hidden="true" />{tr('clearSelection')}</button>;
+  const locale = arabic ? 'ar-KW' : 'en-KW';
+  const clock = value => /^([01]\d|2[0-3]):[0-5]\d$/.test(value || '') ? new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kuwait' }).format(new Date(`2000-01-01T${value}:00+03:00`)) : '';
+  const windowLabel = /^\d{4}-\d{2}-\d{2}$/.test(draft.date || '') ? `${new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kuwait' }).format(new Date(`${draft.date}T12:00:00+03:00`))} · ${clock(draft.rangeStart)}–${clock(draft.rangeEnd)}` : '';
   const validRange = draft.date >= getKuwaitDate() && draft.date <= addBookingDays(getKuwaitDate(), 365)
     && /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.rangeStart || '') && /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.rangeEnd || '') && draft.rangeStart <= draft.rangeEnd;
-  return <div className="customer-booking bf-page" dir={arabic ? 'rtl' : 'ltr'}><div className="cb-layout"><main id="booking-content" className="cb-main">
-    <h1 ref={heading} tabIndex={-1}>{!mode ? tr('title') : mode === 'shop' && draft.branchId ? tr('barberTitle') : tr(`${mode}Title`)}</h1>
-    {workOnly && <p className="cb-alert" role="status" data-work-account>{tr('workAccount')} <Link className="cb-text-button" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={() => rememberBookingReturn()}>{tr('useCustomerAccount')}</Link></p>}
-    {!mode ? <>{hasSelection && resetButton}<div className="bf-methods">{[['time', Calendar], ['barber', UserRound], ['shop', Store]].map(([value, Icon]) => <button key={value} type="button" className="bf-method" onClick={() => chooseMode(value)} data-booking-mode={value}><Icon size={26} aria-hidden="true" /><span><strong>{tr(`${value}Title`)}</strong><span>{tr(`${value}Description`)}</span></span><ArrowRight size={20} aria-hidden="true" /></button>)}</div></> : <>
-      <div className="bf-toolbar"><button className="cb-text-button" type="button" onClick={() => { requestVersion.current++; setMode(''); setLoading(false); }}><ArrowLeft size={16} />{tr('changeMethod')}</button>
+  return <div className="customer-booking cb-air bf-page" dir={arabic ? 'rtl' : 'ltr'}><div className="cb-layout"><main id="booking-content" className="cb-main">
+    <section className="bf-hero" aria-labelledby="booking-finder-title">
+      <h1 id="booking-finder-title" ref={heading} tabIndex={-1}>{!mode ? tr('heroTitle') : mode === 'shop' && draft.branchId ? tr('barberTitle') : tr(`${mode}Title`)}</h1>
+      <p className="bf-hero-intro">{tr(mode ? `${mode}Description` : 'heroIntro')}</p>
+      <p className="bf-hero-label" id="booking-start-with">{tr('startWith')}</p>
+      <div className="bf-segmented" role="group" aria-labelledby="booking-start-with">{[['shop', Store], ['barber', UserRound], ['time', Calendar]].map(([value, Icon]) => <button key={value} type="button" className="bf-method" aria-pressed={mode === value} aria-label={tr(`${value}Title`)} onClick={() => { if (mode !== value) chooseMode(value); }} data-booking-mode={value}><Icon size={18} aria-hidden="true" /><span>{tr(`mode.${value}`)}</span></button>)}</div>
+    </section>
+    {workOnly && <p className="cb-alert cb-note" role="status" data-work-account>{tr('workAccount')} <Link className="cb-text-button" to="/customer/sign-in?next=book" state={{ returnTo: '/book' }} onClick={() => rememberBookingReturn()}>{tr('useCustomerAccount')}</Link></p>}
+    {!mode ? <>{hasSelection && resetButton}<ul className="bf-method-help">{[['shop', Store], ['barber', UserRound], ['time', Calendar]].map(([value, Icon]) => <li key={value}><span className="bf-method-icon"><Icon size={22} aria-hidden="true" /></span><span><strong>{tr(`mode.${value}`)}</strong><span>{tr(`${value}Description`)}</span></span></li>)}</ul></> : <>
+      <div className="bf-toolbar">
         {resetButton}
-        {mode === 'time' && stage !== 'range' && <button className="cb-text-button" type="button" onClick={() => setStage('range')}><Clock size={16} /><bdi>{draft.date} · {draft.rangeStart}–{draft.rangeEnd}</bdi></button>}
+        {mode === 'time' && stage !== 'range' && <button className="cb-text-button" type="button" onClick={() => setStage('range')}><Clock size={16} /><bdi>{windowLabel}</bdi></button>}
       </div>
       <FavouriteFeedback />
       {error && <p className="cb-alert" role="alert">{tr(error)} <button className="cb-text-button" type="button" onClick={() => setRetry(value => value + 1)}>{t('customerBooking.retry')}</button></p>}

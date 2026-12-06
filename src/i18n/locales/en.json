@@ -1754,7 +1754,28 @@
     },
     "emailLabel": "Email address",
     "emailError": "Enter a valid email address.",
-    "optionalPhoneLabel": "Phone number (optional)"
+    "optionalPhoneLabel": "Phone number (optional)",
+    "stepBack": {
+      "city": "Back to city",
+      "shop": "Back to shops",
+      "barber": "Back to barbers",
+      "services": "Back to services",
+      "time": "Back to date and time"
+    },
+    "dayChoices": "Choose a day",
+    "today": "Today",
+    "dayParts": {
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "evening": "Evening"
+    },
+    "tryNextDay": "Try the next day",
+    "ticket": {
+      "label": "Your appointment",
+      "confirmed": "Confirmed",
+      "pending": "Waiting for the shop",
+      "yourBooking": "Your booking"
+    }
   },
   "teamAuth": {
     "eyebrow": "Shop team account",
@@ -2593,7 +2614,15 @@
     "changeRange": "Change date or range",
     "serviceFit": "Choose services that fit the available time in your range.",
     "workAccount": "You're signed in with a work account, which can't hold customer bookings. You can still book as a guest with your email, or sign in with a customer account.",
-    "useCustomerAccount": "Use a customer account"
+    "useCustomerAccount": "Use a customer account",
+    "heroTitle": "Book a visit",
+    "heroIntro": "Start with whatever you already know.",
+    "startWith": "Start with",
+    "mode": {
+      "shop": "Shop",
+      "barber": "Barber",
+      "time": "Time"
+    }
   },
   "autoConfirmation": {
     "preferences": "Booking preferences",

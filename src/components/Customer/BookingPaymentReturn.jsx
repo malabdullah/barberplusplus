@@ -69,7 +69,7 @@ export function BookingPaymentReturn({ checkout: Checkout }) {
     pending: attempt?.retryableFailure ? 'retryableFailure' : 'pending', creating: 'preparing', failed: 'failed', expired: 'expired', review: refundMessage || 'refundReview',
   })[state] || 'missing';
 
-  return <div className="customer-booking">
+  return <div className="customer-booking cb-air">
     <div className="cb-layout">
       <main className="cb-main" id="booking-content">
         <h1>{tr('statusTitle')}</h1>
