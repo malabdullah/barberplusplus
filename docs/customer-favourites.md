@@ -66,5 +66,9 @@ needed, and none can remove a favourite except an explicit heart tap.
   Keep current booking opens `/book`; dismissing the choice (Escape or the back
   gesture) keeps the draft and stays on Home. While an online payment is still
   being confirmed, Book again opens its status on `/book` and writes no draft.
+- **Favourites page.** Book (and Continue to services after a location review) on
+  `/customer/favourites` follows the same rules: a pending online payment opens its
+  status, and a booking in progress shows the same "Start a new booking?" choice.
+  Dismissing it stays on the page and returns focus to that favourite's button.
 
 Native clients can mirror these with the same request contract.
