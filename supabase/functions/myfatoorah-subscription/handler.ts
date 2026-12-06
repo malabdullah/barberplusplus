@@ -193,7 +193,11 @@ export function createHandler(config: Config) {
       const message = error instanceof Error ? error.message : '';
       const code = /^(MYFATOORAH|BILLING)_[A-Z_]+$/.test(message) || message === PAYMENTS_PAUSED ? message
         : error instanceof SyntaxError ? 'MYFATOORAH_INVALID' : 'MYFATOORAH_UNAVAILABLE';
+      // A refused capacity purchase (for example, too close to the end of the
+      // billing period) is a business answer, not an outage: 409, so error
+      // reporting does not raise it as a server failure.
       return reply({ error: code }, code === 'MYFATOORAH_FORBIDDEN' ? 403 : code === 'MYFATOORAH_INVALID' ? 400
+        : code === 'MYFATOORAH_CAPACITY_UNAVAILABLE' ? 409
         : /UNAVAILABLE|UNCERTAIN|MISMATCH/.test(code) ? 503 : 409);
     }
   };
